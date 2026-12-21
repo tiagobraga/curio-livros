@@ -42,40 +42,46 @@ class CallNumberService
 
         $bookData = $this->extractBookData($bookOrData);
         $parts = [];
+        $seenField = false;
+        $hasFieldValue = false;
 
         foreach ($format as $element) {
             $type = $element['type'] ?? 'field';
 
             if ($type === 'static') {
-                $val = (string)($element['value'] ?? '');
+                $val = (string) ($element['value'] ?? '');
                 if ($val !== '') {
-                    $parts[] = ['is_static' => true, 'val' => $val];
+                    $parts[] = [
+                        'is_static' => true,
+                        'val' => $val,
+                        'is_prefix' => !$seenField,
+                    ];
                 }
                 continue;
             }
 
             if ($type === 'field') {
+                $seenField = true;
                 $source = $element['source'] ?? 'standard';
                 $key = $element['key'] ?? '';
-                $length = !empty($element['length']) && is_numeric($element['length']) ? (int)$element['length'] : null;
-                $casing = $element['casing'] ?? 'lower'; // default lower as requested
+                $length = !empty($element['length']) && is_numeric($element['length']) ? (int) $element['length'] : null;
+                $casing = $element['casing'] ?? 'lower';
 
                 $rawValue = '';
                 if ($source === 'standard') {
-                    $rawValue = $bookData[$key] ?? '';
+                    $rawValue = (string) ($bookData[$key] ?? '');
                 } elseif ($source === 'custom') {
-                    // Check if field definition has auto_increment
                     $customFieldDef = $this->findCustomFieldDef($library, $key);
                     $isAutoIncrement = $customFieldDef && !empty($customFieldDef['auto_increment']);
 
                     if (isset($customValues[$key]) && $customValues[$key] !== '') {
-                        $rawValue = (string)$customValues[$key];
+                        $rawValue = (string) $customValues[$key];
                         if ($isAutoIncrement && is_numeric($rawValue) && $isPermanentStore) {
-                            $library->advanceAutoIncrementCounter($key, (int)$rawValue);
+                            $library->advanceAutoIncrementCounter($key, (int) $rawValue);
                         }
                     } elseif ($isAutoIncrement) {
                         $nextVal = $library->getNextAutoIncrementValue($key);
-                        $rawValue = (string)$nextVal;
+                        $rawValue = (string) $nextVal;
                         if ($isPermanentStore) {
                             $library->advanceAutoIncrementCounter($key, $nextVal);
                         }
@@ -85,8 +91,13 @@ class CallNumberService
                 $processed = $this->processFieldValue($rawValue, $length, $casing);
                 if ($processed !== '') {
                     $parts[] = ['is_static' => false, 'val' => $processed];
+                    $hasFieldValue = true;
                 }
             }
+        }
+
+        if ($seenField && !$hasFieldValue) {
+            return '';
         }
 
         return $this->joinParts($parts);
@@ -102,6 +113,8 @@ class CallNumberService
         }
 
         $parts = [];
+        $seenField = false;
+        $hasFieldValue = false;
         $sampleBook = array_merge([
             'title' => 'My Book Title',
             'author' => 'Aronofsky',
@@ -117,31 +130,41 @@ class CallNumberService
             $type = $element['type'] ?? 'field';
 
             if ($type === 'static') {
-                $val = (string)($element['value'] ?? '');
+                $val = (string) ($element['value'] ?? '');
                 if ($val !== '') {
-                    $parts[] = ['is_static' => true, 'val' => $val];
+                    $parts[] = [
+                        'is_static' => true,
+                        'val' => $val,
+                        'is_prefix' => !$seenField,
+                    ];
                 }
                 continue;
             }
 
             if ($type === 'field') {
+                $seenField = true;
                 $source = $element['source'] ?? 'standard';
                 $key = $element['key'] ?? '';
-                $length = !empty($element['length']) && is_numeric($element['length']) ? (int)$element['length'] : null;
+                $length = !empty($element['length']) && is_numeric($element['length']) ? (int) $element['length'] : null;
                 $casing = $element['casing'] ?? 'lower';
 
                 $rawValue = '';
                 if ($source === 'standard') {
-                    $rawValue = $sampleBook[$key] ?? '';
+                    $rawValue = (string) ($sampleBook[$key] ?? '');
                 } elseif ($source === 'custom') {
-                    $rawValue = (string)($sampleData[$key] ?? '001');
+                    $rawValue = (string) ($sampleData[$key] ?? '001');
                 }
 
                 $processed = $this->processFieldValue($rawValue, $length, $casing);
                 if ($processed !== '') {
                     $parts[] = ['is_static' => false, 'val' => $processed];
+                    $hasFieldValue = true;
                 }
             }
+        }
+
+        if ($seenField && !$hasFieldValue) {
+            return '';
         }
 
         return $this->joinParts($parts);
@@ -187,11 +210,7 @@ class CallNumberService
         if ($bookOrData instanceof CentralItem) {
             $meta = is_array($bookOrData->metadata) ? $bookOrData->metadata : [];
             $subjects = $meta['subjects'] ?? [];
-            if (is_array($subjects)) {
-                $subjectsStr = implode(', ', $subjects);
-            } else {
-                $subjectsStr = (string)$subjects;
-            }
+            $subjectsStr = is_array($subjects) ? implode(', ', $subjects) : (string) $subjects;
 
             return [
                 'title' => $bookOrData->title,
@@ -207,11 +226,7 @@ class CallNumberService
 
         if (is_array($bookOrData)) {
             $subjects = $bookOrData['subjects'] ?? [];
-            if (is_array($subjects)) {
-                $subjectsStr = implode(', ', $subjects);
-            } else {
-                $subjectsStr = (string)$subjects;
-            }
+            $subjectsStr = is_array($subjects) ? implode(', ', $subjects) : (string) $subjects;
 
             return [
                 'title' => $bookOrData['title'] ?? '',
@@ -238,11 +253,8 @@ class CallNumberService
             return '';
         }
 
-        // Remove accents (transliterate to ascii)
         $clean = Str::ascii($val);
 
-        // Remove special punctuation characters from word boundaries if needed, but keep alphanumeric
-        // If length is set, take first N characters
         if ($length !== null && $length > 0) {
             $clean = mb_substr($clean, 0, $length, 'UTF-8');
         }
@@ -257,7 +269,7 @@ class CallNumberService
     }
 
     /**
-     * Join parts cleanly, preventing leading/trailing or duplicated consecutive separators.
+     * Join parts cleanly, preserving leading static prefixes while avoiding duplicated or trailing separators.
      */
     protected function joinParts(array $parts): string
     {
@@ -266,7 +278,12 @@ class CallNumberService
 
         foreach ($parts as $p) {
             if ($p['is_static']) {
-                if ($result !== '' && !$lastWasStatic) {
+                if (!empty($p['is_prefix'])) {
+                    if (!$lastWasStatic) {
+                        $result .= $p['val'];
+                        $lastWasStatic = true;
+                    }
+                } elseif ($result !== '' && !$lastWasStatic) {
                     $result .= $p['val'];
                     $lastWasStatic = true;
                 }
@@ -276,8 +293,7 @@ class CallNumberService
             }
         }
 
-        // Trim trailing static separators if any
-        return preg_replace('/[\s\-\/\.]+$/u', '', $result);
+        return preg_replace('/[\s\-\/\.]+$/u', '', $result) ?? '';
     }
 
     /**

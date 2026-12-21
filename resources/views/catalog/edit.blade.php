@@ -280,6 +280,9 @@
                                                             @elseif($cf['type'] === 'boolean')
                                                                 <div class="flex items-center h-[34px]">
                                                                     <label class="inline-flex items-center gap-2 cursor-pointer">
+                                                                        @if(!$isReadOnly)
+                                                                            <input type="hidden" name="copies[{{ $copy->id }}][custom_fields_values][{{ $cf['key'] }}]" value="0">
+                                                                        @endif
                                                                         <input type="checkbox" name="copies[{{ $copy->id }}][custom_fields_values][{{ $cf['key'] }}]" value="1" {{ !empty($cfVal) ? 'checked' : '' }} {{ $isReadOnly ? 'disabled' : '' }} class="rounded border-slate-800 bg-slate-900 text-primary">
                                                                         <span class="text-xs text-slate-300">{{ __('Sim') }}</span>
                                                                     </label>
@@ -736,53 +739,9 @@
                 description: document.getElementById('description')?.value || ''
             };
 
-            let parts = [];
-            format.forEach(el => {
-                if (el.type === 'static') {
-                    if (el.value) parts.push({ is_static: true, val: el.value });
-                } else if (el.type === 'field') {
-                    let raw = '';
-                    if (el.source === 'standard') {
-                        raw = bookData[el.key] || '';
-                    } else if (el.source === 'custom') {
-                        raw = newCopyCustomValues[el.key] || '';
-                    }
-
-                    let clean = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-                    if (el.length && parseInt(el.length) > 0) {
-                        clean = clean.substring(0, parseInt(el.length));
-                    }
-
-                    if (el.casing === 'upper') {
-                        clean = clean.toUpperCase();
-                    } else if (el.casing === 'original') {
-                        // original
-                    } else {
-                        clean = clean.toLowerCase();
-                    }
-
-                    clean = clean.trim();
-                    if (clean !== '') {
-                        parts.push({ is_static: false, val: clean });
-                    }
-                }
-            });
-
-            let result = '';
-            let lastWasStatic = false;
-            parts.forEach(p => {
-                if (p.is_static) {
-                    if (result !== '' && !lastWasStatic) {
-                        result += p.val;
-                        lastWasStatic = true;
-                    }
-                } else {
-                    result += p.val;
-                    lastWasStatic = false;
-                }
-            });
-
-            result = result.replace(/[\s\-\/\.]+$/, '');
+            const result = window.BiblioCallNumber
+                ? window.BiblioCallNumber.generateCallNumber(format, bookData, newCopyCustomValues)
+                : '';
 
             if (result) {
                 newCopyCallNumberInput.value = result;

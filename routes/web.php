@@ -19,21 +19,21 @@ Route::get('/', function () {
 
 // Auth Routes
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-Route::post('/login', [AuthController::class, 'login'])->name('login.post');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1')->name('login.post');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
-Route::post('/register', [AuthController::class, 'register'])->name('register.post');
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1')->name('register.post');
 Route::get('/register-library', [AuthController::class, 'showRegisterLibrary'])->name('register-library');
-Route::post('/register-library', [AuthController::class, 'registerLibrary'])->name('register-library.post');
+Route::post('/register-library', [AuthController::class, 'registerLibrary'])->middleware('throttle:10,1')->name('register-library.post');
 
 // Language Switcher Route
 Route::get('/language/{locale}', [\App\Http\Controllers\LanguageController::class, 'switchLocale'])->name('language.switch');
 
 // Password Reset Routes
 Route::get('/forgot-password', [AuthController::class, 'showLinkRequestForm'])->name('password.request');
-Route::post('/forgot-password', [AuthController::class, 'sendResetLinkEmail'])->name('password.email');
+Route::post('/forgot-password', [AuthController::class, 'sendResetLinkEmail'])->middleware('throttle:10,1')->name('password.email');
 Route::get('/reset-password/{token}', [AuthController::class, 'showResetForm'])->name('password.reset');
-Route::post('/reset-password', [AuthController::class, 'resetPassword'])->name('password.update');
+Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1')->name('password.update');
 
 // Protected Routes
 Route::middleware(['auth'])->group(function () {
@@ -48,7 +48,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/catalog', [CatalogController::class, 'index'])->name('catalog.index');
     Route::get('/catalog/create', [CatalogController::class, 'create'])->name('catalog.create');
     Route::post('/catalog', [CatalogController::class, 'store'])->name('catalog.store');
-    Route::get('/catalog/lookup', [CatalogController::class, 'lookup'])->name('catalog.lookup');
+    Route::get('/catalog/lookup', [CatalogController::class, 'lookup'])->middleware('throttle:30,1')->name('catalog.lookup');
     Route::get('/catalog/{id}/edit', [CatalogController::class, 'edit'])->name('catalog.edit');
     Route::put('/catalog/{id}', [CatalogController::class, 'update'])->name('catalog.update');
     Route::delete('/catalog/{id}', [CatalogController::class, 'destroy'])->name('catalog.destroy');

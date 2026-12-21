@@ -27,7 +27,7 @@ class LoanController extends Controller
             return view('loans.my_loans', compact('loans'));
         }
 
-        if (!$user->isAttendant()) {
+        if (!$user->isAttendant() && !$user->isCurator()) {
             abort(403, 'Acesso negado.');
         }
 
@@ -109,7 +109,7 @@ class LoanController extends Controller
     public function create()
     {
         $user = Auth::user();
-        if (!$user->isAttendant()) {
+        if (!$user->isAttendant() && !$user->isCurator()) {
             abort(403, 'Acesso negado.');
         }
 
@@ -124,17 +124,20 @@ class LoanController extends Controller
         }
         $readers = $readersQuery->orderBy('name', 'asc')->get();
 
-        // Lista cópias locais dessas unidades
-        $localCopiesQuery = LocalCopy::with(['centralItem', 'library']);
+        // Lista cópias locais dessas unidades (com contagem de empréstimos ativos sem N+1)
+        $localCopiesQuery = LocalCopy::with(['centralItem', 'library'])
+            ->where('status', '!=', 'unavailable')
+            ->withCount(['loans as active_loans_count' => function ($q) {
+                $q->active();
+            }]);
         if (!$user->isCurator()) {
             $localCopiesQuery->whereIn('library_id', $associatedLibraryIds);
         }
         $localCopies = $localCopiesQuery->get();
 
         // Filtra quais cópias realmente possuem exemplares disponíveis fisicamente
-        $availableCopies = $localCopies->filter(function($copy) {
-            $activeLoansCount = Loan::where('local_copy_id', $copy->id)->active()->count();
-            return $activeLoansCount < $copy->quantity;
+        $availableCopies = $localCopies->filter(function ($copy) {
+            return $copy->active_loans_count < $copy->quantity;
         });
 
         // Sugestão de data de devolução: 14 dias a partir de hoje
@@ -149,7 +152,7 @@ class LoanController extends Controller
     public function store(Request $request)
     {
         $attendant = Auth::user();
-        if (!$attendant->isAttendant()) {
+        if (!$attendant->isAttendant() && !$attendant->isCurator()) {
             abort(403, 'Acesso negado.');
         }
 
@@ -220,7 +223,7 @@ class LoanController extends Controller
     public function returnLoan($id)
     {
         $attendant = Auth::user();
-        if (!$attendant->isAttendant()) {
+        if (!$attendant->isAttendant() && !$attendant->isCurator()) {
             abort(403, 'Acesso negado.');
         }
 

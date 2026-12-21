@@ -182,14 +182,13 @@ class CustomFieldEditingAndAutoIncrementTest extends TestCase
         // First copy without explicit cf_tombo_1 value
         $response = $this->actingAs($this->manager)->post(route('catalog.store'), [
             'title' => 'Livro Automático 1',
-            'authors' => ['Autor Auto'],
+            'author' => 'Autor Auto',
             'library_id' => $this->library->id,
-            'copies_count' => 1,
-            'status' => 'available',
-            'custom_fields' => [
+            'quantity' => 1,
+            'custom_fields_values' => json_encode([
                 'cf_categoria_2' => 'Ficção'
                 // cf_tombo_1 is omitted!
-            ]
+            ])
         ]);
 
         $response->assertRedirect();
@@ -202,11 +201,10 @@ class CustomFieldEditingAndAutoIncrementTest extends TestCase
         // Second copy without explicit cf_tombo_1
         $response2 = $this->actingAs($this->manager)->post(route('catalog.store'), [
             'title' => 'Livro Automático 2',
-            'authors' => ['Autor Auto 2'],
+            'author' => 'Autor Auto 2',
             'library_id' => $this->library->id,
-            'copies_count' => 1,
-            'status' => 'available',
-            'custom_fields' => []
+            'quantity' => 1,
+            'custom_fields_values' => json_encode([])
         ]);
 
         $response2->assertRedirect();

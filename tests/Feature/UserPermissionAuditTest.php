@@ -48,7 +48,7 @@ class UserPermissionAuditTest extends TestCase
 
     public function test_profile_page_shows_edit_button_only_for_managed_libraries(): void
     {
-        $response = $this->actingAs($this->userWithMixedRoles)->get(route('profile'));
+        $response = $this->actingAs($this->userWithMixedRoles)->get(route('profile.edit'));
 
         $response->assertStatus(200);
         $response->assertSee($this->libraryManaged->name);
@@ -114,7 +114,7 @@ class UserPermissionAuditTest extends TestCase
             'user_id' => User::factory()->create()->id,
             'library_id' => $this->libraryReader->id,
             'status' => 'pending',
-            'requested_role' => 'user',
+            'role' => 'user',
         ]);
 
         $response = $this->actingAs($this->userWithMixedRoles)->post(route('users.requests.approve', $requestForReaderLib->id));
@@ -126,19 +126,20 @@ class UserPermissionAuditTest extends TestCase
 
     public function test_catalog_create_and_store_scoped_to_staff_libraries(): void
     {
-        // In catalog.create, user sees managed library but NOT reader library
+        // In catalog.create, library selector options contain managed library but NOT reader library
         $response = $this->actingAs($this->userWithMixedRoles)->get(route('catalog.create'));
         $response->assertStatus(200);
-        $response->assertSee($this->libraryManaged->name);
-        $response->assertDontSee($this->libraryReader->name);
+        $response->assertViewHas('libraries', function ($libraries) {
+            return $libraries->contains('id', $this->libraryManaged->id)
+                && !$libraries->contains('id', $this->libraryReader->id);
+        });
 
         // Attempting to store copy in reader-only library is forbidden/aborted
         $response = $this->actingAs($this->userWithMixedRoles)->post(route('catalog.store'), [
             'title' => 'Livro Teste Scope',
-            'authors' => ['Autor X'],
+            'author' => 'Autor X',
             'library_id' => $this->libraryReader->id,
-            'copies_count' => 1,
-            'status' => 'available',
+            'quantity' => 1,
         ]);
         $response->assertStatus(403);
     }

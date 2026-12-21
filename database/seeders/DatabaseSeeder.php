@@ -51,7 +51,7 @@ class DatabaseSeeder extends Seeder
             'password' => Hash::make('gestor123'),
             'role' => 'manager',
         ]);
-        $pedro->libraries()->attach($central->id);
+        $pedro->libraries()->attach($central->id, ['role' => 'manager']);
 
         $ana = User::create([
             'name' => 'Ana Atendente Central',
@@ -59,7 +59,7 @@ class DatabaseSeeder extends Seeder
             'password' => Hash::make('atendente123'),
             'role' => 'attendant',
         ]);
-        $ana->libraries()->attach($central->id);
+        $ana->libraries()->attach($central->id, ['role' => 'attendant']);
 
         $lucas = User::create([
             'name' => 'Lucas Atendente Lapa',
@@ -67,7 +67,7 @@ class DatabaseSeeder extends Seeder
             'password' => Hash::make('atendente123'),
             'role' => 'attendant',
         ]);
-        $lucas->libraries()->attach($lapa->id);
+        $lucas->libraries()->attach($lapa->id, ['role' => 'attendant']);
 
         $joao = User::create([
             'name' => 'João Leitor Central',
@@ -75,7 +75,7 @@ class DatabaseSeeder extends Seeder
             'password' => Hash::make('leitor123'),
             'role' => 'user',
         ]);
-        $joao->libraries()->attach($central->id);
+        $joao->libraries()->attach($central->id, ['role' => 'user']);
 
         $fernanda = User::create([
             'name' => 'Fernanda Leitora Lapa',
@@ -83,7 +83,7 @@ class DatabaseSeeder extends Seeder
             'password' => Hash::make('leitor123'),
             'role' => 'user',
         ]);
-        $fernanda->libraries()->attach($lapa->id);
+        $fernanda->libraries()->attach($lapa->id, ['role' => 'user']);
 
         // 3. Criar Itens Centrais (BIBFRAME Work/Instance)
         $domCasmurro = CentralItem::create([

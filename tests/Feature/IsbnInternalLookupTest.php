@@ -18,7 +18,7 @@ class IsbnInternalLookupTest extends TestCase
     {
         $user = User::factory()->create(['role' => 'attendant']);
         $library = Library::create(['name' => 'Biblioteca Teste', 'is_active' => true]);
-        $user->libraries()->attach($library->id);
+        $user->libraries()->attach($library->id, ['role' => 'attendant']);
 
         $centralItem = CentralItem::create([
             'title' => 'Dom Casmurro',
@@ -53,7 +53,7 @@ class IsbnInternalLookupTest extends TestCase
     {
         $user = User::factory()->create(['role' => 'attendant']);
         $library = Library::create(['name' => 'Biblioteca Teste', 'is_active' => true]);
-        $user->libraries()->attach($library->id);
+        $user->libraries()->attach($library->id, ['role' => 'attendant']);
 
         $centralItem = CentralItem::create([
             'title' => 'Dom Casmurro',
@@ -99,7 +99,7 @@ class IsbnInternalLookupTest extends TestCase
     {
         $user = User::factory()->create(['role' => 'attendant']);
         $library = Library::create(['name' => 'Biblioteca Teste', 'is_active' => true]);
-        $user->libraries()->attach($library->id);
+        $user->libraries()->attach($library->id, ['role' => 'attendant']);
 
         $centralItem = CentralItem::create([
             'title' => 'Dom Casmurro',

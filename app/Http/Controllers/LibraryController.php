@@ -54,7 +54,7 @@ class LibraryController extends Controller
             'phone' => 'nullable|string|max:50',
             'library_type' => 'nullable|string|in:Pessoal,Pública,Universitária,Especializada,Outro',
             'color_scheme' => 'nullable|string|in:emerald,navy_blue,royal_burgundy,warm_amber,slate_dark,deep_violet',
-            'custom_logo_url' => 'nullable|string|max:2048',
+            'custom_logo_url' => ['nullable', 'string', 'max:2048', $this->safeLogoUrlRule()],
             'custom_logo_file' => 'nullable|image|max:2048',
             'subtitle' => 'nullable|string|max:255',
             'is_public_page' => 'nullable|boolean',
@@ -77,10 +77,11 @@ class LibraryController extends Controller
         $logoUrl = $validated['custom_logo_url'] ?? null;
         if ($request->hasFile('custom_logo_file')) {
             $file = $request->file('custom_logo_file');
-            $fileName = 'logo_' . time() . '_' . uniqid() . '.' . $file->getClientOriginalExtension();
+            $extension = $file->extension() ?: 'png';
+            $fileName = 'logo_' . time() . '_' . uniqid() . '.' . $extension;
             $targetDir = public_path('logos');
             if (!file_exists($targetDir)) {
-                mkdir($targetDir, 0777, true);
+                mkdir($targetDir, 0775, true);
             }
             $file->move($targetDir, $fileName);
             $logoUrl = '/logos/' . $fileName;
@@ -88,8 +89,6 @@ class LibraryController extends Controller
 
         $customFields = $this->parseCustomFields($request->input('custom_fields'));
         $callNumberFormat = $this->parseCallNumberFormat($request->input('call_number_format'));
-
-        $this->ensureMigrationsRun();
 
         $library = Library::create([
             'name' => $validated['name'],
@@ -153,7 +152,7 @@ class LibraryController extends Controller
             'phone' => 'nullable|string|max:50',
             'library_type' => 'nullable|string|in:Pessoal,Pública,Universitária,Especializada,Outro',
             'color_scheme' => 'nullable|string|in:emerald,navy_blue,royal_burgundy,warm_amber,slate_dark,deep_violet',
-            'custom_logo_url' => 'nullable|string|max:2048',
+            'custom_logo_url' => ['nullable', 'string', 'max:2048', $this->safeLogoUrlRule()],
             'custom_logo_file' => 'nullable|image|max:2048',
             'subtitle' => 'nullable|string|max:255',
             'is_public_page' => 'nullable|boolean',
@@ -176,10 +175,11 @@ class LibraryController extends Controller
         $logoUrl = $validated['custom_logo_url'] ?? $library->custom_logo_url;
         if ($request->hasFile('custom_logo_file')) {
             $file = $request->file('custom_logo_file');
-            $fileName = 'logo_' . $library->id . '_' . time() . '.' . $file->getClientOriginalExtension();
+            $extension = $file->extension() ?: 'png';
+            $fileName = 'logo_' . $library->id . '_' . time() . '.' . $extension;
             $targetDir = public_path('logos');
             if (!file_exists($targetDir)) {
-                mkdir($targetDir, 0777, true);
+                mkdir($targetDir, 0775, true);
             }
             $file->move($targetDir, $fileName);
             $logoUrl = '/logos/' . $fileName;
@@ -187,8 +187,6 @@ class LibraryController extends Controller
 
         $customFields = $this->parseCustomFields($request->input('custom_fields'));
         $callNumberFormat = $this->parseCallNumberFormat($request->input('call_number_format'));
-
-        $this->ensureMigrationsRun();
 
         $library->update([
             'name' => $validated['name'],
@@ -236,6 +234,11 @@ class LibraryController extends Controller
      */
     public function getCustomFieldsAndFormat($id)
     {
+        $user = Auth::user();
+        if (!$user->isCurator() && !$user->isAttendantOf($id)) {
+            abort(403, __('Acesso negado.'));
+        }
+
         $library = Library::findOrFail($id);
         $customFields = $library->getCustomFields();
 
@@ -376,14 +379,31 @@ class LibraryController extends Controller
         return $sanitized;
     }
 
-    private function ensureMigrationsRun(): void
+    /**
+     * Validate that a logo URL uses http(s) or a local /logos/ or /images/ path.
+     */
+    private function safeLogoUrlRule(): \Closure
     {
-        try {
-            if (\Illuminate\Support\Facades\Schema::hasTable('libraries') && !\Illuminate\Support\Facades\Schema::hasColumn('libraries', 'custom_fields')) {
-                \Illuminate\Support\Facades\Artisan::call('migrate', ['--force' => true]);
+        return function (string $attribute, mixed $value, \Closure $fail): void {
+            if ($value === null || $value === '') {
+                return;
             }
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('Erro ao auto-executar migrações: ' . $e->getMessage());
-        }
+
+            if (!is_string($value)) {
+                $fail(__('A URL da logo deve ser um texto válido.'));
+                return;
+            }
+
+            $trimmed = trim($value);
+            if (
+                str_starts_with($trimmed, '/logos/') ||
+                str_starts_with($trimmed, '/images/') ||
+                preg_match('#^https?://#i', $trimmed)
+            ) {
+                return;
+            }
+
+            $fail(__('A URL da logo deve começar com https://, http://, /logos/ ou /images/.'));
+        };
     }
 }

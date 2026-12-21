@@ -8,7 +8,9 @@ use App\Models\LocalCopy;
 use App\Models\Library;
 use App\Services\IsbnLookupService;
 use App\Services\CallNumberService;
+use App\Support\IsbnHelper;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class CatalogController extends Controller
 {
@@ -53,18 +55,34 @@ class CatalogController extends Controller
             $libraries = $user->libraries()->where('is_active', true)->orderBy('name', 'asc')->get();
         }
 
-        // Fetch unique subjects/genres for filter
+        // Fetch unique subjects/genres for filter (PostgreSQL jsonb with SQLite fallback)
+        $isPgsql = DB::getDriverName() === 'pgsql';
         $uniqueSubjects = [];
-        try {
-            $uniqueSubjects = \Illuminate\Support\Facades\DB::table('central_items')
-                ->select(\Illuminate\Support\Facades\DB::raw("distinct jsonb_array_elements_text(metadata->'subjects') as subject"))
-                ->whereNotNull('metadata->subjects')
-                ->whereNull('deleted_at')
-                ->orderBy('subject')
-                ->pluck('subject')
-                ->toArray();
-        } catch (\Exception $e) {
-            // Fallback in case PostgreSQL jsonb functions fail
+        if ($isPgsql) {
+            try {
+                $uniqueSubjects = DB::table('central_items')
+                    ->select(DB::raw("distinct jsonb_array_elements_text(metadata->'subjects') as subject"))
+                    ->whereNotNull('metadata->subjects')
+                    ->whereNull('deleted_at')
+                    ->orderBy('subject')
+                    ->pluck('subject')
+                    ->toArray();
+            } catch (\Exception $e) {
+                $uniqueSubjects = [];
+            }
+        } else {
+            $subjectsBag = [];
+            foreach (CentralItem::whereNotNull('metadata')->pluck('metadata') as $meta) {
+                $subjects = is_array($meta['subjects'] ?? null) ? $meta['subjects'] : [];
+                foreach ($subjects as $subject) {
+                    $subject = trim((string) $subject);
+                    if ($subject !== '') {
+                        $subjectsBag[$subject] = true;
+                    }
+                }
+            }
+            $uniqueSubjects = array_keys($subjectsBag);
+            sort($uniqueSubjects, SORT_NATURAL | SORT_FLAG_CASE);
         }
 
         // Library unit scoped filtering
@@ -85,18 +103,29 @@ class CatalogController extends Controller
             });
         }
 
-        // Search term (General search) - Case and Accent Insensitive
+        // Search term (General search) - Case and Accent Insensitive on PostgreSQL, portable fallback on SQLite
         if ($search) {
-            $query->where(function($q) use ($search) {
-                $q->whereRaw("unaccent(title) ILIKE unaccent(?)", ["%{$search}%"])
-                  ->orWhereRaw("isbn ILIKE ?", ["%{$search}%"])
-                  ->orWhereRaw("unaccent(metadata->>'author') ILIKE unaccent(?)", ["%{$search}%"]);
+            $query->where(function ($q) use ($search, $isPgsql) {
+                if ($isPgsql) {
+                    $q->whereRaw("unaccent(title) ILIKE unaccent(?)", ["%{$search}%"])
+                      ->orWhereRaw("isbn ILIKE ?", ["%{$search}%"])
+                      ->orWhereRaw("unaccent(metadata->>'author') ILIKE unaccent(?)", ["%{$search}%"]);
+                } else {
+                    $like = '%' . mb_strtolower($search) . '%';
+                    $q->whereRaw("LOWER(title) LIKE ?", [$like])
+                      ->orWhereRaw("LOWER(COALESCE(isbn, '')) LIKE ?", [$like])
+                      ->orWhereRaw("LOWER(COALESCE(json_extract(metadata, '$.author'), '')) LIKE ?", [$like]);
+                }
             });
         }
 
         // Author filter - Accent and Case Insensitive
         if ($authorFilter) {
-            $query->whereRaw("unaccent(metadata->>'author') ILIKE unaccent(?)", ["%{$authorFilter}%"]);
+            if ($isPgsql) {
+                $query->whereRaw("unaccent(metadata->>'author') ILIKE unaccent(?)", ["%{$authorFilter}%"]);
+            } else {
+                $query->whereRaw("LOWER(COALESCE(json_extract(metadata, '$.author'), '')) LIKE ?", ['%' . mb_strtolower($authorFilter) . '%']);
+            }
         }
 
         // Subject filter
@@ -132,16 +161,30 @@ class CatalogController extends Controller
         }
 
         // Sorting
-        if ($sort === 'title') {
-            $query->orderByRaw("unaccent(title) " . $direction);
-        } elseif ($sort === 'author') {
-            $query->orderByRaw("unaccent(metadata->>'author') " . $direction);
-        } elseif ($sort === 'publisher') {
-            $query->orderByRaw("unaccent(metadata->>'publisher') " . $direction);
-        } elseif ($sort === 'year') {
-            $query->orderByRaw("(metadata->>'publication_year') " . $direction);
+        if ($isPgsql) {
+            if ($sort === 'title') {
+                $query->orderByRaw("unaccent(title) " . $direction);
+            } elseif ($sort === 'author') {
+                $query->orderByRaw("unaccent(metadata->>'author') " . $direction);
+            } elseif ($sort === 'publisher') {
+                $query->orderByRaw("unaccent(metadata->>'publisher') " . $direction);
+            } elseif ($sort === 'year') {
+                $query->orderByRaw("(metadata->>'publication_year') " . $direction);
+            } else {
+                $query->orderByRaw("unaccent(title) asc");
+            }
         } else {
-            $query->orderByRaw("unaccent(title) asc");
+            if ($sort === 'title') {
+                $query->orderByRaw("LOWER(title) " . $direction);
+            } elseif ($sort === 'author') {
+                $query->orderByRaw("LOWER(COALESCE(json_extract(metadata, '$.author'), '')) " . $direction);
+            } elseif ($sort === 'publisher') {
+                $query->orderByRaw("LOWER(COALESCE(json_extract(metadata, '$.publisher'), '')) " . $direction);
+            } elseif ($sort === 'year') {
+                $query->orderByRaw("COALESCE(json_extract(metadata, '$.publication_year'), '') " . $direction);
+            } else {
+                $query->orderByRaw("LOWER(title) asc");
+            }
         }
 
         // Fetch paginated central items
@@ -157,7 +200,7 @@ class CatalogController extends Controller
     /**
      * Show the form for creating a new catalog item.
      */
-    public function create()
+    public function create(Request $request)
     {
         $user = Auth::user();
 
@@ -172,7 +215,9 @@ class CatalogController extends Controller
             $libraries = $user->getStaffLibraries();
         }
 
-        return view('catalog.create', compact('libraries'));
+        $selectedLibraryId = old('library_id', $request->query('library_id', session('last_catalog_library_id')));
+
+        return view('catalog.create', compact('libraries', 'selectedLibraryId'));
     }
 
     /**
@@ -194,7 +239,8 @@ class CatalogController extends Controller
             'isbn' => 'nullable|string|max:30',
             'publication_year' => 'nullable|string|max:4',
             'pages' => 'nullable|integer',
-            'cover_url' => 'nullable|string|max:2048',
+            'cover_url' => ['nullable', 'string', 'max:2048', $this->safeCoverUrlRule()],
+            'cover_file' => 'nullable|image|max:4096',
             'description' => 'nullable|string',
             'subjects' => 'nullable|string', // Comma separated tags
             
@@ -206,39 +252,51 @@ class CatalogController extends Controller
             'custom_fields_values' => 'nullable',
         ]);
 
+        // Valida permissão na unidade antes de criar/alterar obra central
+        $libraryId = (int) $validated['library_id'];
+        if (!$user->isCurator()) {
+            $associatedLibraryIds = $user->getStaffLibraryIds();
+            if (!in_array($libraryId, $associatedLibraryIds)) {
+                abort(403, 'Você não tem permissão para cadastrar exemplares nesta biblioteca.');
+            }
+        }
+
         // Trata os assuntos/tags (separa por vírgula)
         $subjectsArray = [];
         if (!empty($validated['subjects'])) {
-            $subjectsArray = array_map('trim', explode(',', $validated['subjects']));
+            $subjectsArray = array_values(array_filter(array_map('trim', explode(',', $validated['subjects']))));
         }
 
-        // Limpa o ISBN
-        $cleanIsbn = preg_replace('/[^0-9]/', '', $validated['isbn'] ?? '');
+        // Trata o upload opcional da capa já no cadastro
+        $coverUrl = $this->handleCoverUpload($request, $validated['cover_url'] ?? null);
 
-        // Modelo de catálogo coletivo: se o livro já existe centralizado (por ISBN), reutiliza o registro
+        // Normaliza ISBN (preservando 'X' no ISBN-10)
+        $cleanIsbn = IsbnHelper::normalize($validated['isbn'] ?? '');
+        $isbnVariants = IsbnHelper::variants($cleanIsbn);
+
+        // Modelo de catálogo coletivo: se o livro já existe centralizado (por ISBN ou equivalente 10/13), reutiliza o registro
         $centralItem = null;
-        if (!empty($cleanIsbn)) {
-            $centralItem = CentralItem::where('isbn', $cleanIsbn)->first();
+        if (!empty($isbnVariants)) {
+            $centralItem = CentralItem::whereIn('isbn', $isbnVariants)->first();
         }
+
+        $metadata = $this->buildBibframeMetadata([
+            'title' => $validated['title'],
+            'author' => $validated['author'] ?? '',
+            'publisher' => $validated['publisher'] ?? '',
+            'publication_year' => $validated['publication_year'] ?? '',
+            'pages' => $validated['pages'] ?? null,
+            'isbn' => $cleanIsbn ?: ($centralItem?->isbn ?? ''),
+            'cover_url' => $coverUrl,
+            'subjects' => $subjectsArray,
+            'description' => $validated['description'] ?? '',
+        ]);
 
         $createdNewCentral = false;
         $suggestedEditCreated = false;
 
         if (!$centralItem) {
             $createdNewCentral = true;
-            // Cria o registro centralizado
-            $metadata = [
-                'title' => $validated['title'],
-                'author' => $validated['author'] ?? '',
-                'publisher' => $validated['publisher'] ?? '',
-                'publication_year' => $validated['publication_year'] ?? '',
-                'pages' => $validated['pages'] ?? null,
-                'isbn' => $cleanIsbn,
-                'cover_url' => $validated['cover_url'] ?? null,
-                'subjects' => $subjectsArray,
-                'description' => $validated['description'] ?? '',
-            ];
-
             $centralItem = CentralItem::create([
                 'title' => $validated['title'],
                 'isbn' => $cleanIsbn ?: null,
@@ -251,8 +309,8 @@ class CatalogController extends Controller
             $existingTitle = $centralItem->title;
             $existingAuthor = $existingMeta['author'] ?? '';
             $existingPublisher = $existingMeta['publisher'] ?? '';
-            $existingYear = (string)($existingMeta['publication_year'] ?? '');
-            $existingPages = (string)($existingMeta['pages'] ?? '');
+            $existingYear = (string) ($existingMeta['publication_year'] ?? '');
+            $existingPages = (string) ($existingMeta['pages'] ?? '');
             $existingDescription = $existingMeta['description'] ?? '';
             $existingCover = $existingMeta['cover_url'] ?? '';
             $existingSubjects = is_array($existingMeta['subjects'] ?? null) ? implode(', ', $existingMeta['subjects']) : '';
@@ -260,11 +318,11 @@ class CatalogController extends Controller
             $submittedTitle = $validated['title'];
             $submittedAuthor = $validated['author'] ?? '';
             $submittedPublisher = $validated['publisher'] ?? '';
-            $submittedYear = (string)($validated['publication_year'] ?? '');
-            $submittedPages = (string)($validated['pages'] ?? '');
+            $submittedYear = (string) ($validated['publication_year'] ?? '');
+            $submittedPages = (string) ($validated['pages'] ?? '');
             $submittedDescription = $validated['description'] ?? '';
-            $submittedCover = $validated['cover_url'] ?? '';
-            $submittedSubjects = $validated['subjects'] ?? '';
+            $submittedCover = $coverUrl ?? '';
+            $submittedSubjects = implode(', ', $subjectsArray);
 
             $hasChanges = (
                 trim($submittedTitle) !== trim($existingTitle) ||
@@ -278,18 +336,6 @@ class CatalogController extends Controller
             );
 
             if ($hasChanges) {
-                $metadata = [
-                    'title' => $validated['title'],
-                    'author' => $validated['author'] ?? '',
-                    'publisher' => $validated['publisher'] ?? '',
-                    'publication_year' => $validated['publication_year'] ?? '',
-                    'pages' => $validated['pages'] ?? null,
-                    'isbn' => $cleanIsbn,
-                    'cover_url' => $validated['cover_url'] ?? null,
-                    'subjects' => $subjectsArray,
-                    'description' => $validated['description'] ?? '',
-                ];
-
                 if ($user->isCurator()) {
                     $centralItem->update([
                         'title' => $validated['title'],
@@ -305,15 +351,6 @@ class CatalogController extends Controller
                     ]);
                     $suggestedEditCreated = true;
                 }
-            }
-        }
-
-        // Verifica se esta biblioteca específica já possui exemplar físico deste livro cadastrado
-        $libraryId = $validated['library_id'];
-        if (!$user->isCurator()) {
-            $associatedLibraryIds = $user->getStaffLibraryIds();
-            if (!in_array($libraryId, $associatedLibraryIds)) {
-                abort(403, 'Você não tem permissão para cadastrar exemplares nesta biblioteca.');
             }
         }
 
@@ -344,7 +381,7 @@ class CatalogController extends Controller
             } else {
                 foreach ($targetLibrary->getCustomFields() as $cf) {
                     if (!empty($cf['auto_increment']) && isset($customValues[$cf['key']]) && is_numeric($customValues[$cf['key']])) {
-                        $targetLibrary->advanceAutoIncrementCounter($cf['key'], (int)$customValues[$cf['key']]);
+                        $targetLibrary->advanceAutoIncrementCounter($cf['key'], (int) $customValues[$cf['key']]);
                     }
                 }
             }
@@ -380,12 +417,22 @@ class CatalogController extends Controller
             ]);
         }
 
+        session(['last_catalog_library_id' => $libraryId]);
+
         if ($suggestedEditCreated) {
             $msg = 'Livro vinculado ao acervo da sua biblioteca! Como você alterou metadados de uma obra já existente no catálogo coletivo, suas alterações foram enviadas como sugestão de edição para a curadoria.';
         } elseif (!$createdNewCentral) {
             $msg = 'Livro vinculado com sucesso ao acervo da sua biblioteca a partir do catálogo coletivo!';
         } else {
             $msg = 'Livro cadastrado com sucesso no acervo!';
+        }
+
+        if ($request->boolean('save_and_next')) {
+            return redirect()
+                ->route('catalog.create', ['library_id' => $libraryId])
+                ->with('success', $msg)
+                ->with('last_created_book_id', $centralItem->id)
+                ->with('last_created_book_title', $centralItem->title);
         }
 
         return redirect()->route('catalog.index')->with('success', $msg);
@@ -446,14 +493,20 @@ class CatalogController extends Controller
             ->where('user_id', Auth::id())
             ->first();
 
-        // Load loan history of the book for staff users (last 15, paginated)
-        $loans = \App\Models\Loan::with(['user', 'localCopy.library', 'attendant'])
-            ->whereHas('localCopy', function($q) use ($id) {
-                $q->where('central_item_id', $id);
-            })
-            ->orderBy('loan_date', 'desc')
-            ->paginate(15, ['*'], 'loans_page')
-            ->withQueryString();
+        // Load loan history of the book strictly scoped to staff libraries (empty for readers)
+        if ($user && ($user->isCurator() || $user->isAttendant())) {
+            $loansQuery = \App\Models\Loan::with(['user', 'localCopy.library', 'attendant'])
+                ->whereHas('localCopy', function ($q) use ($id, $user) {
+                    $q->where('central_item_id', $id);
+                    if (!$user->isCurator()) {
+                        $q->whereIn('library_id', $user->getStaffLibraryIds());
+                    }
+                })
+                ->orderBy('loan_date', 'desc');
+            $loans = $loansQuery->paginate(15, ['*'], 'loans_page')->withQueryString();
+        } else {
+            $loans = collect();
+        }
 
         $isShared = false;
         return view('catalog.show', compact('item', 'copies', 'dublinCore', 'reviews', 'avgRating', 'reviewsCount', 'userReview', 'loans', 'shortUrl', 'isShared'));
@@ -508,13 +561,8 @@ class CatalogController extends Controller
                 ? \App\Models\BookReview::where('central_item_id', $item->id)->where('user_id', Auth::id())->first()
                 : null;
 
-            $loans = \App\Models\Loan::with(['user', 'localCopy.library', 'attendant'])
-                ->whereHas('localCopy', function($q) use ($item) {
-                    $q->where('central_item_id', $item->id);
-                })
-                ->orderBy('loan_date', 'desc')
-                ->paginate(15, ['*'], 'loans_page')
-                ->withQueryString();
+            // Never expose loan history on public shared pages
+            $loans = collect();
 
             $shortUrl = request()->getSchemeAndHttpHost() . '/' . $item->share_code;
 
@@ -551,39 +599,65 @@ class CatalogController extends Controller
             return response()->json(['error' => 'ISBN é obrigatório'], 400);
         }
 
-        $cleanIsbn = preg_replace('/[^0-9]/', '', $isbn);
+        $cleanIsbn = IsbnHelper::normalize($isbn);
+        $variants = IsbnHelper::variants($cleanIsbn);
 
-        if (!empty($cleanIsbn)) {
-            // 1. Busca primeiro na base de dados interna do Catálogo Coletivo
-            $centralItem = CentralItem::where('isbn', $cleanIsbn)->first();
+        if (!empty($variants)) {
+            // 1. Busca primeiro na base de dados interna do Catálogo Coletivo (inclui equivalentes ISBN-10/13)
+            $centralItem = CentralItem::whereIn('isbn', $variants)->first();
 
             if ($centralItem) {
                 $metadata = $centralItem->metadata ?? [];
+                $existingCopyPayload = null;
+                $libraryId = $request->query('library_id');
+                $user = Auth::user();
+
+                if ($libraryId && is_numeric($libraryId) && $user) {
+                    $libraryIdInt = (int) $libraryId;
+                    $canInspectLibrary = $user->isCurator() || in_array($libraryIdInt, $user->getStaffLibraryIds());
+                    if ($canInspectLibrary) {
+                        $existingCopy = LocalCopy::where('central_item_id', $centralItem->id)
+                            ->where('library_id', $libraryIdInt)
+                            ->first();
+                        if ($existingCopy) {
+                            $existingCopyPayload = [
+                                'id' => $existingCopy->id,
+                                'quantity' => $existingCopy->quantity,
+                                'call_number' => $existingCopy->call_number,
+                                'shelf_location' => $existingCopy->shelf_location,
+                                'status' => $existingCopy->status,
+                            ];
+                        }
+                    }
+                }
+
                 return response()->json([
                     'title' => $metadata['title'] ?? $centralItem->title,
                     'subtitle' => $metadata['subtitle'] ?? '',
                     'author' => $metadata['author'] ?? '',
                     'publisher' => $metadata['publisher'] ?? '',
-                    'publication_year' => (string)($metadata['publication_year'] ?? ''),
+                    'publication_year' => (string) ($metadata['publication_year'] ?? ''),
                     'pages' => $metadata['pages'] ?? null,
-                    'isbn' => $cleanIsbn,
+                    'isbn' => $centralItem->isbn ?: $cleanIsbn,
                     'cover_url' => $metadata['cover_url'] ?? null,
                     'subjects' => $metadata['subjects'] ?? [],
                     'description' => $metadata['description'] ?? '',
                     'source' => 'internal',
                     'central_item_id' => $centralItem->id,
+                    'existing_copy' => $existingCopyPayload,
                 ]);
             }
         }
 
         // 2. Apenas se NÃO encontrar na base interna, faz a busca nas APIs públicas de internet
-        $data = $this->isbnLookupService->lookup($isbn);
+        $data = $this->isbnLookupService->lookup($cleanIsbn);
 
         if (!$data) {
             return response()->json(['error' => 'Livro não localizado nas bases de dados internas ou externas'], 404);
         }
 
         $data['source'] = 'external';
+        $data['existing_copy'] = null;
         return response()->json($data);
     }
 
@@ -656,10 +730,10 @@ class CatalogController extends Controller
             'publisher' => 'nullable|string|max:255',
             'publication_year' => 'nullable|string|max:4',
             'pages' => 'nullable|integer',
-            'cover_url' => 'nullable|string|max:2048',
+            'cover_url' => ['nullable', 'string', 'max:2048', $this->safeCoverUrlRule()],
             'description' => 'nullable|string',
             'subjects' => 'nullable|string',
-            'cover_file' => 'nullable|image|max:2048',
+            'cover_file' => 'nullable|image|max:4096',
 
             // Exemplares físicos existentes
             'copies' => 'nullable|array',
@@ -682,21 +756,13 @@ class CatalogController extends Controller
         // Trata os assuntos/tags (separa por vírgula)
         $subjectsArray = [];
         if (!empty($request->subjects)) {
-            $subjectsArray = array_map('trim', explode(',', $request->subjects));
+            $subjectsArray = array_values(array_filter(array_map('trim', explode(',', $request->subjects))));
         }
 
         // Trata o upload da capa
-        $coverUrl = $request->cover_url;
-        if ($request->hasFile('cover_file')) {
-            $file = $request->file('cover_file');
-            $fileName = time() . '_' . uniqid() . '.' . $file->getClientOriginalExtension();
-            $targetDir = public_path('covers');
-            if (!file_exists($targetDir)) {
-                mkdir($targetDir, 0777, true);
-            }
-            $file->move($targetDir, $fileName);
-            $coverUrl = '/covers/' . $fileName;
-        }        // --- GERENCIAMENTO DE EXEMPLARES FÍSICOS (FASE 8) ---
+        $coverUrl = $this->handleCoverUpload($request, $request->cover_url);
+
+        // --- GERENCIAMENTO DE EXEMPLARES FÍSICOS (FASE 8) ---
         // Obter os IDs das bibliotecas associadas se não for curador
         $associatedLibraryIds = !$user->isCurator() ? $user->getStaffLibraryIds() : null;
 
@@ -824,58 +890,32 @@ class CatalogController extends Controller
         }
         // ---------------------------------------------------
         // Reconstrói a estrutura BIBFRAME JSON-LD
-        $metadata = [
-            '@context' => [
-                'bf' => 'http://id.loc.gov/ontologies/bibframe/',
-                'schema' => 'http://schema.org/'
-            ],
-            '@type' => 'bf:Instance',
+        $cleanIsbn = IsbnHelper::normalize($request->isbn ?? $item->isbn);
+        $metadata = $this->buildBibframeMetadata([
             'title' => $request->title,
             'author' => $request->author ?? '',
             'publisher' => $request->publisher ?? '',
             'publication_year' => $request->publication_year ?? '',
             'pages' => $request->pages ?? null,
-            'isbn' => $request->isbn ?? $item->isbn,
+            'isbn' => $cleanIsbn,
             'cover_url' => $coverUrl,
             'subjects' => $subjectsArray,
             'description' => $request->description ?? '',
-            
-            // Mapeamentos formais BIBFRAME
-            'bf:hasWork' => [
-                '@type' => 'bf:Work',
-                'bf:title' => [
-                    '@type' => 'bf:Title',
-                    'bf:mainTitle' => $request->title
-                ],
-                'bf:contribution' => [
-                    '@type' => 'bf:Contribution',
-                    'bf:agent' => [
-                        '@type' => 'bf:Agent',
-                        'schema:name' => $request->author ?? ''
-                    ]
-                ],
-                'bf:language' => 'http://id.loc.gov/vocabulary/languages/por',
-                'bf:subject' => array_map(function($subject) {
-                    return ['@type' => 'bf:Topic', 'schema:name' => $subject];
-                }, $subjectsArray)
-            ],
-            'bf:provisionActivity' => [
-                '@type' => 'bf:ProvisionActivity',
-                'bf:agent' => ['@type' => 'bf:Agent', 'schema:name' => $request->publisher ?? ''],
-                'bf:date' => $request->publication_year ?? ''
-            ]
-        ];
+        ]);
 
         if ($user->isCurator()) {
             // Curador/Admin: Atualiza diretamente o Catálogo Central
             $item->update([
                 'title' => $request->title,
-                'isbn' => $request->isbn ?: null,
+                'isbn' => $cleanIsbn ?: null,
                 'metadata' => $metadata,
             ]);
             return redirect()->route('catalog.show', $item->id)->with('success', 'Livro atualizado com sucesso no catálogo central!');
-        } else {
-            // Gestor/Atendente: Cria uma sugestão de edição
+        }
+
+        // Gestor/Atendente: só cria sugestão de edição se possuir vínculo de staff com a obra
+        $hasCopyInStaffLibraries = $item->localCopies()->whereIn('library_id', $associatedLibraryIds)->exists();
+        if ($hasCopyInStaffLibraries) {
             \App\Models\SuggestedEdit::create([
                 'central_item_id' => $item->id,
                 'user_id' => Auth::id(),
@@ -884,6 +924,8 @@ class CatalogController extends Controller
             ]);
             return redirect()->route('catalog.show', $item->id)->with('success', 'Sua sugestão de alteração foi enviada para análise da curadoria.');
         }
+
+        return redirect()->route('catalog.show', $item->id)->with('info', 'Nenhuma alteração aplicada: esta obra não possui exemplares nas suas unidades.');
     }
 
     /**
@@ -916,6 +958,8 @@ class CatalogController extends Controller
         if (!$user->isLibraryUser()) {
             abort(403, 'Apenas leitores podem avaliar livros.');
         }
+
+        CentralItem::findOrFail($id);
 
         $validated = $request->validate([
             'rating' => 'required|integer|min:1|max:5',
@@ -964,5 +1008,111 @@ class CatalogController extends Controller
         return redirect()->back()->with('success', 'Comentário apagado com sucesso!');
     }
 
+    /**
+     * Build a consistent BIBFRAME JSON-LD metadata payload.
+     */
+    private function buildBibframeMetadata(array $data): array
+    {
+        $title = (string) ($data['title'] ?? '');
+        $author = (string) ($data['author'] ?? '');
+        $publisher = (string) ($data['publisher'] ?? '');
+        $publicationYear = (string) ($data['publication_year'] ?? '');
+        $pages = $data['pages'] ?? null;
+        $isbn = (string) ($data['isbn'] ?? '');
+        $coverUrl = $data['cover_url'] ?? null;
+        $subjects = is_array($data['subjects'] ?? null) ? array_values($data['subjects']) : [];
+        $description = (string) ($data['description'] ?? '');
 
+        return [
+            '@context' => [
+                'bf' => 'http://id.loc.gov/ontologies/bibframe/',
+                'schema' => 'http://schema.org/',
+            ],
+            '@type' => 'bf:Instance',
+            'title' => $title,
+            'author' => $author,
+            'publisher' => $publisher,
+            'publication_year' => $publicationYear,
+            'pages' => $pages,
+            'isbn' => $isbn,
+            'cover_url' => $coverUrl,
+            'subjects' => $subjects,
+            'description' => $description,
+            'bf:hasWork' => [
+                '@type' => 'bf:Work',
+                'bf:title' => [
+                    '@type' => 'bf:Title',
+                    'bf:mainTitle' => $title,
+                ],
+                'bf:contribution' => [
+                    '@type' => 'bf:Contribution',
+                    'bf:agent' => [
+                        '@type' => 'bf:Agent',
+                        'schema:name' => $author,
+                    ],
+                ],
+                'bf:language' => 'http://id.loc.gov/vocabulary/languages/por',
+                'bf:subject' => array_map(function ($subject) {
+                    return ['@type' => 'bf:Topic', 'schema:name' => $subject];
+                }, $subjects),
+            ],
+            'bf:provisionActivity' => [
+                '@type' => 'bf:ProvisionActivity',
+                'bf:agent' => ['@type' => 'bf:Agent', 'schema:name' => $publisher],
+                'bf:date' => $publicationYear,
+            ],
+            'bf:identifiedBy' => $isbn !== '' ? [
+                ['@type' => 'bf:Isbn', 'rdf:value' => $isbn],
+            ] : [],
+            'bf:extent' => [
+                '@type' => 'bf:Extent',
+                'rdf:value' => $pages ? $pages . ' p.' : '',
+            ],
+        ];
+    }
+
+    /**
+     * Validate that a cover URL uses http(s) or a local /covers/ path.
+     */
+    private function safeCoverUrlRule(): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail): void {
+            if ($value === null || $value === '') {
+                return;
+            }
+
+            if (!is_string($value)) {
+                $fail('A URL da capa deve ser um texto válido.');
+                return;
+            }
+
+            $trimmed = trim($value);
+            if (str_starts_with($trimmed, '/covers/') || preg_match('#^https?://#i', $trimmed)) {
+                return;
+            }
+
+            $fail('A URL da capa deve começar com https://, http:// ou /covers/.');
+        };
+    }
+
+    /**
+     * Handle optional cover file upload using validated MIME extension.
+     */
+    private function handleCoverUpload(Request $request, ?string $fallbackUrl): ?string
+    {
+        if (!$request->hasFile('cover_file')) {
+            return $fallbackUrl ?: null;
+        }
+
+        $file = $request->file('cover_file');
+        $extension = $file->extension() ?: 'jpg';
+        $fileName = time() . '_' . uniqid() . '.' . $extension;
+        $targetDir = public_path('covers');
+        if (!file_exists($targetDir)) {
+            mkdir($targetDir, 0775, true);
+        }
+        $file->move($targetDir, $fileName);
+
+        return '/covers/' . $fileName;
+    }
 }

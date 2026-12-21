@@ -30,7 +30,7 @@ class NotificationEmailTest extends TestCase
             'code' => 'BT01',
             'is_active' => true
         ]);
-        $manager->libraries()->attach($library->id);
+        $manager->libraries()->attach($library->id, ['role' => 'manager']);
 
         $response = $this->actingAs($manager)->post(route('users.store'), [
             'name' => 'Novo Usuario Teste',
@@ -57,7 +57,7 @@ class NotificationEmailTest extends TestCase
             'code' => 'BT01',
             'is_active' => true
         ]);
-        $manager->libraries()->attach($library->id);
+        $manager->libraries()->attach($library->id, ['role' => 'manager']);
 
         $user = User::factory()->create(['role' => 'user']);
         $user->libraries()->attach($library->id);
@@ -85,7 +85,7 @@ class NotificationEmailTest extends TestCase
             'code' => 'BT01',
             'is_active' => true
         ]);
-        $manager->libraries()->attach($library->id);
+        $manager->libraries()->attach($library->id, ['role' => 'manager']);
 
         $user = User::factory()->create(['role' => 'user']);
         $user->libraries()->attach($library->id);
@@ -111,7 +111,7 @@ class NotificationEmailTest extends TestCase
             'code' => 'BT01',
             'is_active' => true
         ]);
-        $attendant->libraries()->attach($library->id);
+        $attendant->libraries()->attach($library->id, ['role' => 'attendant']);
 
         $reader = User::factory()->create(['role' => 'user']);
         $reader->libraries()->attach($library->id);
@@ -152,7 +152,7 @@ class NotificationEmailTest extends TestCase
             'code' => 'BT01',
             'is_active' => true
         ]);
-        $attendant->libraries()->attach($library->id);
+        $attendant->libraries()->attach($library->id, ['role' => 'attendant']);
 
         $reader = User::factory()->create(['role' => 'user']);
         $reader->libraries()->attach($library->id);

@@ -90,8 +90,8 @@
                 {{ __('Catálogo') }}
             </a>
 
-            <!-- Circulation / Loans Link (Attendant, Manager, Admin) -->
-            @if(Auth::user()->isAttendant())
+            <!-- Circulation / Loans Link (Attendant, Manager, Curator, Admin) -->
+            @if(Auth::user()->isAttendant() || Auth::user()->isCurator())
                 <a href="{{ route('loans.index') }}" class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition duration-200 {{ str_starts_with(Route::currentRouteName() ?? '', 'loans') ? 'bg-primary-hover text-white font-semibold shadow-inner border-l-4 border-emerald-200' : 'text-emerald-100/90 hover:bg-primary-hover/60 hover:text-white' }}">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0-4.5 4.5M21 7.5H7.5" />
@@ -241,7 +241,7 @@
         </a>
 
         <!-- Scanner Link (Attendant, Manager, Curator, Admin) -->
-        @if(Auth::user()->isAttendant())
+        @if(Auth::user()->isAttendant() || Auth::user()->isCurator())
             <a href="{{ route('catalog.create') }}" class="flex flex-col items-center justify-center flex-1 py-1 text-[10px] font-medium transition duration-150 {{ Route::currentRouteName() === 'catalog.create' ? 'text-primary font-bold' : 'text-slate-500 hover:text-slate-800' }}">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5 mb-0.5">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 47.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.821 1.316Z" />

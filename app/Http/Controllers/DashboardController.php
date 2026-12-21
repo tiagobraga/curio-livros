@@ -302,7 +302,7 @@ class DashboardController extends Controller
     public function transactions(Request $request)
     {
         $user = Auth::user();
-        if (!$user->isAttendant()) {
+        if (!$user->isAttendant() && !$user->isCurator()) {
             abort(403, 'Acesso negado.');
         }
 

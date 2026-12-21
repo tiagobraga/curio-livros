@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Support\Facades\DB;
 
 #[Fillable(['name', 'is_active', 'owner_id', 'description', 'address', 'is_public', 'share_code', 'phone', 'library_type', 'is_public_page', 'color_scheme', 'custom_logo_url', 'subtitle', 'custom_fields', 'call_number_format', 'call_number_counters'])]
 class Library extends Model
@@ -96,11 +97,11 @@ class Library extends Model
     }
 
     /**
-     * Get the users associated with this library.
+     * Get the users associated with this library via the pivot table.
      */
     public function users()
     {
-        return $this->hasMany(User::class);
+        return $this->belongsToMany(User::class, 'library_user')->withPivot('role')->withTimestamps();
     }
 
     /**
@@ -140,20 +141,39 @@ class Library extends Model
      */
     public function getLowestAvailableAutoIncrementValue(string $fieldKey, ?int $ignoreLocalCopyId = null): int
     {
-        $query = $this->localCopies();
+        $query = DB::table('local_copies')
+            ->where('library_id', $this->id)
+            ->whereNull('deleted_at')
+            ->whereNotNull('custom_fields_values');
+
         if ($ignoreLocalCopyId) {
             $query->where('id', '!=', $ignoreLocalCopyId);
         }
 
-        $copies = $query->get(['id', 'custom_fields_values']);
         $usedNumbers = [];
 
-        foreach ($copies as $copy) {
-            $values = is_array($copy->custom_fields_values) ? $copy->custom_fields_values : [];
-            if (isset($values[$fieldKey]) && is_numeric($values[$fieldKey])) {
-                $val = (int)$values[$fieldKey];
-                if ($val > 0) {
-                    $usedNumbers[$val] = true;
+        if (DB::getDriverName() === 'pgsql') {
+            $rawValues = $query->selectRaw('custom_fields_values->>? as cf_val', [$fieldKey])
+                ->pluck('cf_val');
+
+            foreach ($rawValues as $raw) {
+                if ($raw !== null && is_numeric($raw)) {
+                    $val = (int) $raw;
+                    if ($val > 0) {
+                        $usedNumbers[$val] = true;
+                    }
+                }
+            }
+        } else {
+            $rows = $query->pluck('custom_fields_values');
+
+            foreach ($rows as $json) {
+                $values = is_string($json) ? json_decode($json, true) : (is_array($json) ? $json : []);
+                if (is_array($values) && isset($values[$fieldKey]) && is_numeric($values[$fieldKey])) {
+                    $val = (int) $values[$fieldKey];
+                    if ($val > 0) {
+                        $usedNumbers[$val] = true;
+                    }
                 }
             }
         }
@@ -167,11 +187,15 @@ class Library extends Model
     }
 
     /**
-     * Get the next auto-increment value for a given field key (lowest available integer).
+     * Get the next auto-increment value for a given field key, honoring stored counter advancement.
      */
     public function getNextAutoIncrementValue(string $fieldKey): int
     {
-        return $this->getLowestAvailableAutoIncrementValue($fieldKey);
+        $counters = is_array($this->call_number_counters) ? $this->call_number_counters : [];
+        $counterNext = ((int) ($counters[$fieldKey] ?? 0)) + 1;
+        $lowestAvailable = $this->getLowestAvailableAutoIncrementValue($fieldKey);
+
+        return max($counterNext, $lowestAvailable);
     }
 
     /**

@@ -1,0 +1,17 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+test_smtp*.php
+node_modules
+tests
+.phpunit*
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/*.key
+database/database.sqlite
+*.log
+.DS_Store

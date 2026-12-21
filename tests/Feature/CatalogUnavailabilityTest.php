@@ -23,7 +23,7 @@ class CatalogUnavailabilityTest extends TestCase
             'code' => 'BL01',
             'is_active' => true
         ]);
-        $attendant->libraries()->attach($library->id);
+        $attendant->libraries()->attach($library->id, ['role' => 'attendant']);
 
         $book = CentralItem::create([
             'title' => 'Dom Casmurro',
@@ -75,7 +75,7 @@ class CatalogUnavailabilityTest extends TestCase
             'code' => 'BL01',
             'is_active' => true
         ]);
-        $attendant->libraries()->attach($libraryOwn->id);
+        $attendant->libraries()->attach($libraryOwn->id, ['role' => 'attendant']);
 
         $libraryOther = Library::create([
             'name' => 'Biblioteca Oeste',
@@ -130,10 +130,10 @@ class CatalogUnavailabilityTest extends TestCase
     {
         $attendant = User::factory()->create(['role' => 'attendant']);
         $library = Library::create(['name' => 'Leste', 'code' => 'L01', 'is_active' => true]);
-        $attendant->libraries()->attach($library->id);
+        $attendant->libraries()->attach($library->id, ['role' => 'attendant']);
 
         $reader = User::factory()->create(['role' => 'user']);
-        $reader->libraries()->attach($library->id);
+        $reader->libraries()->attach($library->id, ['role' => 'user']);
 
         $book = CentralItem::create([
             'title' => 'Livro Teste',
@@ -161,10 +161,10 @@ class CatalogUnavailabilityTest extends TestCase
     {
         $attendant = User::factory()->create(['role' => 'attendant']);
         $library = Library::create(['name' => 'Leste', 'code' => 'L01', 'is_active' => true]);
-        $attendant->libraries()->attach($library->id);
+        $attendant->libraries()->attach($library->id, ['role' => 'attendant']);
 
         $reader = User::factory()->create(['role' => 'user']);
-        $reader->libraries()->attach($library->id);
+        $reader->libraries()->attach($library->id, ['role' => 'user']);
 
         $book = CentralItem::create([
             'title' => 'Livro Teste',
@@ -195,10 +195,10 @@ class CatalogUnavailabilityTest extends TestCase
     {
         $attendant = User::factory()->create(['role' => 'attendant']);
         $library = Library::create(['name' => 'Leste', 'code' => 'L01', 'is_active' => true]);
-        $attendant->libraries()->attach($library->id);
+        $attendant->libraries()->attach($library->id, ['role' => 'attendant']);
 
         $reader = User::factory()->create(['role' => 'user']);
-        $reader->libraries()->attach($library->id);
+        $reader->libraries()->attach($library->id, ['role' => 'user']);
 
         $book = CentralItem::create([
             'title' => 'Livro Teste',

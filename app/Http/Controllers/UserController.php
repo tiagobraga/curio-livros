@@ -314,20 +314,20 @@ class UserController extends Controller
 
         // Impedir gestores/atendentes de alterar usuários fora de sua hierarquia ou escopo
         if (!$currentUser->isAdmin()) {
-            if ($currentUser->role === 'manager') {
+            if ($currentUser->role === 'manager' || $currentUser->isManager()) {
                 if (!in_array($user->role, ['user', 'attendant', 'manager'])) {
                     abort(403, 'Acesso negado.');
                 }
-                $currentUserLibraryIds = $currentUser->libraries()->pluck('libraries.id')->toArray();
+                $currentUserLibraryIds = $currentUser->getManagedLibraryIds();
                 $userLibraryIds = $user->libraries()->pluck('libraries.id')->toArray();
                 if (empty(array_intersect($currentUserLibraryIds, $userLibraryIds))) {
                     abort(403, 'Acesso negado.');
                 }
-            } elseif ($currentUser->role === 'attendant') {
+            } elseif ($currentUser->role === 'attendant' || $currentUser->isAttendant()) {
                 if ($user->role !== 'user') {
                     abort(403, 'Acesso negado.');
                 }
-                $currentUserLibraryIds = $currentUser->libraries()->pluck('libraries.id')->toArray();
+                $currentUserLibraryIds = $currentUser->getStaffLibraryIds();
                 $userLibraryIds = $user->libraries()->pluck('libraries.id')->toArray();
                 if (empty(array_intersect($currentUserLibraryIds, $userLibraryIds))) {
                     abort(403, 'Acesso negado.');

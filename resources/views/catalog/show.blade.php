@@ -177,7 +177,7 @@
                             </svg>
                             Compartilhar
                         </button>
-                        @if(Auth::user()?->isAttendant() || Auth::user()?->isCurator())
+                        @if(empty($isShared) && (Auth::user()?->isAttendant() || Auth::user()?->isCurator()))
                             <a href="{{ route('catalog.edit', $item->id) }}" class="bg-primary hover:bg-primary-hover text-white px-4 py-2.5 rounded-xl text-xs font-semibold transition duration-150 shadow-md">
                                 {{ Auth::user()?->isCurator() ? 'Editar Livro' : 'Sugerir Alteração' }}
                             </a>
@@ -333,7 +333,7 @@
     </div>
     @endif
 
-    @if(Auth::user()?->isAttendant() || Auth::user()?->isCurator())
+    @if(empty($isShared) && (Auth::user()?->isAttendant() || Auth::user()?->isCurator()))
         <!-- Book Circulation History (Visible only to staff) -->
         <div class="bg-slate-900/30 backdrop-blur border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-4">
             <div>

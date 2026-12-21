@@ -79,7 +79,7 @@ class LibraryUserRequestTest extends TestCase
         ]);
 
         $manager = User::factory()->create(['role' => 'manager']);
-        $manager->libraries()->attach($library->id);
+        $manager->libraries()->attach($library->id, ['role' => 'manager']);
 
         $reader = User::factory()->create(['role' => 'user']);
         $request = LibraryUserRequest::create([
@@ -104,7 +104,7 @@ class LibraryUserRequestTest extends TestCase
         $libraryB = Library::create(['name' => 'Biblioteca B', 'code' => 'LB02', 'is_active' => true]);
 
         $manager = User::factory()->create(['role' => 'manager']);
-        $manager->libraries()->attach($libraryA->id);
+        $manager->libraries()->attach($libraryA->id, ['role' => 'manager']);
 
         $otherReader = User::factory()->create(['role' => 'user']);
         $requestB = LibraryUserRequest::create([

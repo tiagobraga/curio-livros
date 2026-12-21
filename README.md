@@ -2,16 +2,16 @@
 
 O **Biblió** (anteriormente conhecido como *Curió Livros*) é um sistema web de gestão de acervos bibliográficos com catálogo coletivo (multiunidades/multibibliotecas), projetado para ser moderno, leve, responsivo (Desktop & Mobile) e compatível com o padrão de metadados **BIBFRAME** (Linked Data).
 
-Este projeto é desenvolvido com foco em facilidade de uso em pequenas e médias bibliotecas, permitindo a catalogação rápida de livros através do escaneamento do código de barras (ISBN) diretamente pela câmera do celular e autopreenchimento de metadados via APIs externas (Google Books e Open Library).
+Este projeto é desenvolvido com foco em facilidade de uso em pequenas e médias bibliotecas, permitindo a catalogação rápida de livros através do escaneamento do código de barras (ISBN) diretamente pela câmera do celular e autopreenchimento de metadados via APIs externas (BrasilAPI, Google Books e Open Library).
 
 ---
 
 ## 🚀 Tecnologias Utilizadas
 
-*   **Backend:** PHP 8.3 + [Laravel 11](https://laravel.com/)
-*   **Banco de Dados:** [PostgreSQL 15](https://www.postgresql.org/) (com armazenamento JSONB para metadados)
-*   **Frontend:** HTML5, Tailwind CSS e Vanilla JS (integrando a biblioteca [html5-qrcode](https://github.com/mebjas/html5-qrcode))
-*   **Arquitetura:** Dockerized (100% em containers)
+*   **Backend:** PHP 8.4 + [Laravel 13](https://laravel.com/)
+*   **Banco de Dados:** [PostgreSQL 15](https://www.postgresql.org/) (com armazenamento JSONB e extensão `unaccent`)
+*   **Frontend:** Blade, Tailwind CSS 4 e Vite 8 (empacotando [html5-qrcode](https://github.com/mebjas/html5-qrcode) localmente)
+*   **Arquitetura:** Dockerized (PHP-FPM + Nginx)
 
 ---
 

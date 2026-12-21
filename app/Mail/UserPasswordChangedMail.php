@@ -3,7 +3,7 @@
 namespace App\Mail;
 
 use App\Models\User;
-use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\Factory as Queue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
@@ -11,7 +11,7 @@ use Illuminate\Queue\SerializesModels;
 
 class UserPasswordChangedMail extends Mailable
 {
-    use Queueable, SerializesModels;
+    use SerializesModels;
 
     public $user;
     public $password;
@@ -34,5 +34,15 @@ class UserPasswordChangedMail extends Mailable
         return new Content(
             view: 'emails.user_password_changed',
         );
+    }
+
+    public function queue(Queue $queue)
+    {
+        throw new \LogicException('Este e-mail contém senha em texto plano e não pode ser enfileirado em banco de dados.');
+    }
+
+    public function later($delay, Queue $queue)
+    {
+        throw new \LogicException('Este e-mail contém senha em texto plano e não pode ser enfileirado em banco de dados.');
     }
 }

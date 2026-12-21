@@ -66,12 +66,12 @@ class LoanLibraryScopingTest extends TestCase
 
         $response->assertStatus(200);
 
-        // Deve conter a unidade onde é gestor e a onde é atendente
-        $response->assertSee('Biblioteca Gestão Alpha');
-        $response->assertSee('Biblioteca Atendimento Beta');
-
-        // NÃO deve conter como opção de filtro a unidade onde é apenas leitor
-        $response->assertDontSee('Biblioteca Apenas Leitor Gamma');
+        // Deve conter apenas a unidade onde é gestor e a onde é atendente (não onde é apenas leitor)
+        $response->assertViewHas('libraries', function ($libraries) {
+            return $libraries->contains('id', $this->libraryManaged->id)
+                && $libraries->contains('id', $this->libraryAttended->id)
+                && !$libraries->contains('id', $this->libraryReaderOnly->id);
+        });
     }
 
     public function test_loan_list_does_not_display_loans_from_reader_only_library(): void
@@ -125,11 +125,12 @@ class LoanLibraryScopingTest extends TestCase
         $response = $this->actingAs($this->staffUser)->get(route('loans.index'));
         $response->assertStatus(200);
 
-        // O exemplar da biblioteca gerenciada deve ser listado
-        $response->assertSee('CALL-MNG');
-
-        // O exemplar da biblioteca onde ele é apenas leitor NÃO deve ser listado
-        $response->assertDontSee('CALL-RDR');
+        // O empréstimo da biblioteca gerenciada deve ser listado e o da biblioteca apenas leitor NÃO deve
+        $response->assertViewHas('loans', function ($loans) use ($loanManaged, $loanReaderOnly) {
+            $ids = $loans->pluck('id')->all();
+            return in_array($loanManaged->id, $ids, true)
+                && !in_array($loanReaderOnly->id, $ids, true);
+        });
     }
 
     public function test_curator_sees_all_libraries_in_loan_filter(): void
@@ -147,8 +148,10 @@ class LoanLibraryScopingTest extends TestCase
         $response = $this->actingAs($this->staffUser)->get(route('transactions.index'));
 
         $response->assertStatus(200);
-        $response->assertSee('Biblioteca Gestão Alpha');
-        $response->assertSee('Biblioteca Atendimento Beta');
-        $response->assertDontSee('Biblioteca Apenas Leitor Gamma');
+        $response->assertViewHas('libraries', function ($libraries) {
+            return $libraries->contains('id', $this->libraryManaged->id)
+                && $libraries->contains('id', $this->libraryAttended->id)
+                && !$libraries->contains('id', $this->libraryReaderOnly->id);
+        });
     }
 }

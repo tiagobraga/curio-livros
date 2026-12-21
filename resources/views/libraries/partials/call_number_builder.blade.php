@@ -705,57 +705,15 @@
             description: 'Biografia de liderança histórica.'
         };
 
-        let parts = [];
-        callNumberFormat.forEach(el => {
-            if (el.type === 'static') {
-                if (el.value) {
-                    parts.push({ is_static: true, val: el.value });
-                }
-            } else if (el.type === 'field') {
-                let raw = '';
-                if (el.source === 'standard') {
-                    raw = sample[el.key] || '';
-                } else if (el.source === 'custom') {
-                    raw = '001';
-                }
-
-                // Normalização ASCII (remover acentos)
-                let clean = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-                if (el.length && parseInt(el.length) > 0) {
-                    clean = clean.substring(0, parseInt(el.length));
-                }
-
-                if (el.casing === 'upper') {
-                    clean = clean.toUpperCase();
-                } else if (el.casing === 'original') {
-                    // mantém
-                } else {
-                    clean = clean.toLowerCase(); // padrão minúsculas
-                }
-
-                clean = clean.trim();
-                if (clean !== '') {
-                    parts.push({ is_static: false, val: clean });
-                }
-            }
+        const customSample = {};
+        (customFields || []).forEach(cf => {
+            if (cf && cf.key) customSample[cf.key] = '001';
         });
 
-        let result = '';
-        let lastWasStatic = false;
-        parts.forEach(p => {
-            if (p.is_static) {
-                if (result !== '' && !lastWasStatic) {
-                    result += p.val;
-                    lastWasStatic = true;
-                }
-            } else {
-                result += p.val;
-                lastWasStatic = false;
-            }
-        });
+        const result = window.BiblioCallNumber
+            ? window.BiblioCallNumber.generateCallNumber(callNumberFormat, sample, customSample)
+            : '';
 
-        // Limpa separadores no final
-        result = result.replace(/[\s\-\/\.]+$/, '');
         previewEl.textContent = result || '---';
     }
 

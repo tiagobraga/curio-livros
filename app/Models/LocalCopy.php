@@ -64,4 +64,14 @@ class LocalCopy extends Model
             $this->update(['status' => 'available']);
         }
     }
+
+    /**
+     * Retrieve a single custom field value stored on this local copy.
+     */
+    public function getCustomFieldValue(string $key, mixed $default = null): mixed
+    {
+        $values = is_array($this->custom_fields_values) ? $this->custom_fields_values : [];
+
+        return $values[$key] ?? $default;
+    }
 }

@@ -13,6 +13,7 @@ class LibraryUserRequest extends Model
         'user_id',
         'library_id',
         'status',
+        'role',
     ];
 
     public function user()
