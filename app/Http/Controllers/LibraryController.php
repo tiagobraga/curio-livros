@@ -64,8 +64,15 @@ class LibraryController extends Controller
                 'min:3',
                 'max:12',
                 'alpha_num',
-                \Illuminate\Validation\Rule::unique('libraries', 'share_code'),
                 function ($attribute, $value, $fail) {
+                    if (\App\Support\ShareHelper::isReservedCode($value)) {
+                        $fail(__('Este código de compartilhamento é reservado pelo sistema.'));
+                        return;
+                    }
+                    if (Library::whereRaw('UPPER(share_code) = ?', [strtoupper($value)])->exists()) {
+                        $fail(__('O código de compartilhamento já está sendo utilizado por outra biblioteca.'));
+                        return;
+                    }
                     if (\App\Models\CentralItem::where('share_code', $value)->exists()) {
                         $fail(__('O código de compartilhamento já está sendo utilizado por um livro.'));
                     }
@@ -92,6 +99,7 @@ class LibraryController extends Controller
 
         $library = Library::create([
             'name' => $validated['name'],
+            'owner_id' => $user->id,
             'description' => $validated['description'] ?? null,
             'address' => $validated['address'] ?? null,
             'phone' => $validated['phone'] ?? null,
@@ -162,8 +170,15 @@ class LibraryController extends Controller
                 'min:3',
                 'max:12',
                 'alpha_num',
-                \Illuminate\Validation\Rule::unique('libraries', 'share_code')->ignore($library->id),
-                function ($attribute, $value, $fail) {
+                function ($attribute, $value, $fail) use ($library) {
+                    if (\App\Support\ShareHelper::isReservedCode($value)) {
+                        $fail(__('Este código de compartilhamento é reservado pelo sistema.'));
+                        return;
+                    }
+                    if (Library::whereRaw('UPPER(share_code) = ?', [strtoupper($value)])->where('id', '!=', $library->id)->exists()) {
+                        $fail(__('O código de compartilhamento já está sendo utilizado por outra biblioteca.'));
+                        return;
+                    }
                     if (\App\Models\CentralItem::where('share_code', $value)->exists()) {
                         $fail(__('O código de compartilhamento já está sendo utilizado por um livro.'));
                     }

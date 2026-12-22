@@ -95,10 +95,12 @@
 
                 <!-- Camera Scanner Box -->
                 <div id="reader-container" class="hidden relative mt-4 overflow-hidden rounded-2xl border border-slate-800 bg-black flex flex-col items-center">
-                    <div class="relative w-full aspect-video bg-black overflow-hidden">
-                        <div id="reader" class="w-full h-full"></div>
-                        <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
-                            <div class="w-[82%] h-[42%] border-2 border-emerald-400/90 rounded-lg shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"></div>
+                    <div class="relative w-full bg-black overflow-hidden">
+                        <video id="scanner-video" class="w-full max-h-[60vh] object-cover block" playsinline webkit-playsinline muted autoplay></video>
+                        <div class="pointer-events-none absolute inset-0 flex items-center justify-center px-4">
+                            <div class="relative w-full max-w-[90%] h-[40%] max-h-40 min-h-[88px] border-2 border-emerald-400/90 rounded-lg">
+                                <div class="absolute inset-x-2 top-1/2 -translate-y-1/2 h-0.5 bg-red-500/80"></div>
+                            </div>
                         </div>
                     </div>
 
@@ -117,6 +119,7 @@
                     </div>
 
                     <div class="p-2.5 bg-slate-900 w-full text-center text-[10px] text-slate-500 border-t border-slate-800">
+                        <span id="scanner-status-text" aria-live="polite" class="block font-medium text-slate-300 mb-0.5"></span>
                         {{ __('Aponte a câmera traseira do celular para o código de barras (EAN-13/ISBN).') }} {{ __('Alinhe o código de barras dentro da moldura.') }}
                     </div>
                 </div>
@@ -325,6 +328,48 @@
                     </div>
                 </div>
 
+                <!-- Section 3 (Managers/Owners): Optional Public Comment -->
+                @if(Auth::user()->isManager())
+                    <div class="bg-slate-900/30 backdrop-blur border border-slate-800/80 rounded-3xl p-6 md:p-8 shadow-xl space-y-5">
+                        <div>
+                            <h2 class="text-xl font-bold text-slate-100 flex items-center gap-2">
+                                <span class="p-1.5 bg-amber-500/10 text-amber-600 rounded-lg">
+                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 0 1 .865-.501 48.172 48.172 0 0 0 3.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z" />
+                                    </svg>
+                                </span>
+                                {{ __('Comentário Público da Biblioteca (Opcional)') }}
+                            </h2>
+                            <p class="text-xs text-slate-400 mt-1">{{ __('Este comentário será exibido publicamente na página da obra e no catálogo público da sua biblioteca.') }}</p>
+                        </div>
+
+                        <div class="space-y-4">
+                            <div class="space-y-1.5">
+                                <label class="block text-xs uppercase font-bold text-slate-400 tracking-wider">{{ __('Nota (Estrelas)') }}</label>
+                                <div class="flex items-center gap-2">
+                                    @for($i = 1; $i <= 5; $i++)
+                                        <label class="cursor-pointer">
+                                            <input type="radio" name="public_rating" value="{{ $i }}" {{ (int) old('public_rating', 5) === $i ? 'checked' : '' }} class="sr-only peer">
+                                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-7 h-7 text-slate-600 hover:text-amber-400 peer-checked:text-amber-400 peer-checked:fill-amber-400 transition duration-150">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499c.15-.36.66-.36.81 0l1.83 4.245 4.56.368c.393.03.548.513.257.8l-3.393 3.125 1.01 4.5c.088.39-.31.68-.667.477L12 14.656l-3.924 2.15c-.356.202-.756-.087-.668-.477l1.01-4.5L5.025 8.78c-.29-.286-.135-.77.257-.8l4.56-.369 1.83-4.245z" />
+                                            </svg>
+                                        </label>
+                                    @endfor
+                                </div>
+                                @error('public_rating') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                            </div>
+
+                            <div class="space-y-1.5">
+                                <label for="public_comment" class="block text-xs uppercase font-bold text-slate-400 tracking-wider">{{ __('Seu Comentário (máximo 1000 caracteres)') }}</label>
+                                <textarea id="public_comment" name="public_comment" rows="3" maxlength="1000"
+                                    placeholder="{{ __('Compartilhe uma recomendação ou nota sobre esta obra...') }}"
+                                    class="w-full bg-slate-950 border border-slate-800/80 rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 transition duration-150">{{ old('public_comment') }}</textarea>
+                                @error('public_comment') <p class="text-xs text-red-600 mt-1">{{ $message }}</p> @enderror
+                            </div>
+                        </div>
+                    </div>
+                @endif
+
                 <!-- Submit Buttons -->
                 <div class="flex flex-wrap items-center justify-end gap-3">
                     <a href="{{ route('catalog.index') }}" class="bg-slate-900 hover:bg-slate-800 text-slate-400 border border-slate-800 font-medium px-6 py-3 rounded-xl text-sm transition duration-150">
@@ -376,6 +421,9 @@
             'cameraOverconstrained' => __('A câmera selecionada não suporta a configuração solicitada. Tente outra lente.'),
             'cameraGenericError' => __('Não foi possível acessar a câmera. Verifique se está em HTTPS e se concedeu permissão.'),
             'fileScanFailed' => __('Nenhum código de barras foi encontrado na foto. Tente aproximar e melhorar a iluminação.'),
+            'startingCamera' => __('Iniciando câmera...'),
+            'scanningHint' => __('Aponte para o código de barras (EAN-13 / ISBN).'),
+            'analyzingPhoto' => __('Analisando foto...'),
         ],
     ];
 @endphp

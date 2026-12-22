@@ -112,10 +112,17 @@ class AuthController extends Controller
                 'min:3',
                 'max:12',
                 'alpha_num',
-                \Illuminate\Validation\Rule::unique('libraries', 'share_code'),
                 function ($attribute, $value, $fail) {
+                    if (\App\Support\ShareHelper::isReservedCode($value)) {
+                        $fail(__('Este código de compartilhamento é reservado pelo sistema.'));
+                        return;
+                    }
+                    if (Library::whereRaw('UPPER(share_code) = ?', [strtoupper($value)])->exists()) {
+                        $fail(__('O código de compartilhamento já está sendo utilizado por outra biblioteca.'));
+                        return;
+                    }
                     if (\App\Models\CentralItem::where('share_code', $value)->exists()) {
-                        $fail('O código de compartilhamento já está sendo utilizado por um livro.');
+                        $fail(__('O código de compartilhamento já está sendo utilizado por um livro.'));
                     }
                 }
             ],
@@ -141,7 +148,8 @@ class AuthController extends Controller
             'role' => 'manager', // Creator of library is a manager
         ]);
 
-        // Link user to library as manager
+        // Link user to library as manager and set ownership
+        $library->update(['owner_id' => $user->id]);
         $user->libraries()->attach($library->id, ['role' => 'manager']);
 
         // Log user in

@@ -167,7 +167,7 @@
                             class="w-full bg-slate-950 border border-slate-800/80 rounded-xl px-4 py-2.5 text-sm text-slate-100 placeholder-slate-550 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition duration-200">
                     </div>
                     <div class="flex items-end flex-1 gap-2">
-                        <input type="text" readonly id="public-link-input" value="{{ request()->getSchemeAndHttpHost() }}/{{ $library->share_code }}" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-300 focus:outline-none">
+                        <input type="text" readonly id="public-link-input" value="{{ route('catalog.shared', $library->share_code) }}" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-slate-300 focus:outline-none">
                         <button type="button" onclick="copyPublicLink()" id="copy-public-btn" class="bg-primary hover:bg-primary-hover text-white font-semibold px-4 py-2.5 rounded-xl text-xs transition duration-150 flex-shrink-0">
                             {{ __('Copiar Link') }}
                         </button>

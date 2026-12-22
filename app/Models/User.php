@@ -257,6 +257,67 @@ class User extends Authenticatable
     }
 
     /**
+     * Get IDs of active libraries where this user is owner or manager (or all active if admin).
+     */
+    public function getOwnedOrManagedLibraryIds(): array
+    {
+        if ($this->isAdmin()) {
+            return Library::where('is_active', true)->pluck('id')->toArray();
+        }
+
+        $managedIds = $this->libraries()
+            ->where('library_user.role', 'manager')
+            ->where('libraries.is_active', true)
+            ->pluck('libraries.id')
+            ->toArray();
+
+        $ownedIds = Library::where('owner_id', $this->id)
+            ->where('is_active', true)
+            ->pluck('id')
+            ->toArray();
+
+        return array_values(array_unique(array_merge($managedIds, $ownedIds)));
+    }
+
+    /**
+     * Check if the user is owner or manager of a specific library (or global admin).
+     */
+    public function isOwnerOrManagerOf($libraryId): bool
+    {
+        if ($this->isAdmin()) {
+            return true;
+        }
+
+        $lib = $this->relationLoaded('libraries')
+            ? $this->libraries->firstWhere('id', $libraryId)
+            : $this->libraries()->where('libraries.id', $libraryId)->first();
+
+        if ($lib && ($lib->pivot->role ?? null) === 'manager') {
+            return true;
+        }
+
+        return Library::where('id', $libraryId)->where('owner_id', $this->id)->exists();
+    }
+
+    /**
+     * Check if the user can submit a public review/comment on the given catalog item.
+     * Readers can review any item; library owners/managers can review items registered in their libraries.
+     */
+    public function canReviewItem(CentralItem $item): bool
+    {
+        if ($this->isLibraryUser()) {
+            return true;
+        }
+
+        if ($this->isManager() || Library::where('owner_id', $this->id)->where('is_active', true)->exists()) {
+            $libraryIds = $this->getOwnedOrManagedLibraryIds();
+            return !empty($libraryIds) && $item->localCopies()->whereIn('library_id', $libraryIds)->exists();
+        }
+
+        return false;
+    }
+
+    /**
      * Get the reviews submitted by this user.
      */
     public function reviews()

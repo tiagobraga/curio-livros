@@ -35,7 +35,8 @@ class Library extends Model
     {
         do {
             $code = strtoupper(\Illuminate\Support\Str::random(6));
-            $exists = static::where('share_code', $code)->exists()
+            $exists = \App\Support\ShareHelper::isReservedCode($code)
+                || static::whereRaw('UPPER(share_code) = ?', [$code])->exists()
                 || \App\Models\CentralItem::where('share_code', $code)->exists();
         } while ($exists);
 

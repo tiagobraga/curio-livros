@@ -169,4 +169,195 @@ class BookReviewTest extends TestCase
         $this->assertEquals(11, $reviewsInView->total());
         $this->assertEquals(10, $reviewsInView->count()); // Page 1 has 10 reviews
     }
+
+    public function test_library_manager_can_submit_and_update_public_comment_on_book_registered_in_own_library(): void
+    {
+        $library = \App\Models\Library::create([
+            'name' => 'Biblioteca do Dono',
+            'share_code' => 'DONO01',
+            'is_public_page' => true,
+            'is_active' => true,
+        ]);
+        $manager = User::factory()->create(['role' => 'manager', 'name' => 'Carlos Gestor']);
+        $library->update(['owner_id' => $manager->id]);
+        $manager->libraries()->attach($library->id, ['role' => 'manager']);
+
+        $book = CentralItem::create([
+            'title' => 'Grande Sertão: Veredas',
+            'isbn' => '9788535911664',
+            'item_type' => 'book',
+            'share_code' => 'GSV001',
+            'metadata' => ['title' => 'Grande Sertão: Veredas', 'author' => 'Guimarães Rosa'],
+        ]);
+        \App\Models\LocalCopy::create([
+            'central_item_id' => $book->id,
+            'library_id' => $library->id,
+            'quantity' => 1,
+            'status' => 'available',
+        ]);
+
+        // Manager sees review form on catalog.show
+        $this->actingAs($manager)->get(route('catalog.show', $book->id))
+            ->assertStatus(200)
+            ->assertSee(route('catalog.reviews.store', $book->id));
+
+        // Manager submits public comment
+        $this->actingAs($manager)->post(route('catalog.reviews.store', $book->id), [
+            'rating' => 5,
+            'comment' => 'Obra indispensável da literatura brasileira!',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('book_reviews', [
+            'user_id' => $manager->id,
+            'central_item_id' => $book->id,
+            'rating' => 5,
+            'comment' => 'Obra indispensável da literatura brasileira!',
+        ]);
+
+        // Manager updates comment
+        $this->actingAs($manager)->post(route('catalog.reviews.store', $book->id), [
+            'rating' => 4,
+            'comment' => 'Recomendação atualizada pelo gestor da unidade.',
+        ])->assertRedirect();
+
+        // Public book share page displays the comment and manager badge
+        $this->get('/GSV001')
+            ->assertStatus(200)
+            ->assertSee('Recomendação atualizada pelo gestor da unidade.')
+            ->assertSee('Biblioteca do Dono');
+
+        // Public library catalog highlights the library note
+        $this->get('/DONO01')
+            ->assertStatus(200)
+            ->assertSee('Recomendação atualizada pelo gestor da unidade.');
+    }
+
+    public function test_library_manager_can_submit_public_comment_during_book_registration(): void
+    {
+        $library = \App\Models\Library::create([
+            'name' => 'Biblioteca Cadastro',
+            'is_active' => true,
+        ]);
+        $manager = User::factory()->create(['role' => 'manager']);
+        $library->update(['owner_id' => $manager->id]);
+        $manager->libraries()->attach($library->id, ['role' => 'manager']);
+
+        $response = $this->actingAs($manager)->post(route('catalog.store'), [
+            'title' => 'Vidas Secas',
+            'author' => 'Graciliano Ramos',
+            'isbn' => '9788501012074',
+            'library_id' => $library->id,
+            'quantity' => 1,
+            'public_rating' => 5,
+            'public_comment' => 'Clássico absoluto, porra muito bom!',
+        ]);
+
+        $response->assertRedirect(route('catalog.index'));
+
+        $book = CentralItem::where('title', 'Vidas Secas')->firstOrFail();
+        $this->assertDatabaseHas('book_reviews', [
+            'user_id' => $manager->id,
+            'central_item_id' => $book->id,
+            'rating' => 5,
+            'comment' => 'Clássico absoluto, *** muito bom!',
+        ]);
+    }
+
+    public function test_library_manager_cannot_comment_on_book_not_in_own_library(): void
+    {
+        $ownLib = \App\Models\Library::create(['name' => 'Minha Lib', 'is_active' => true]);
+        $otherLib = \App\Models\Library::create(['name' => 'Outra Lib', 'is_active' => true]);
+
+        $manager = User::factory()->create(['role' => 'manager']);
+        $manager->libraries()->attach($ownLib->id, ['role' => 'manager']);
+
+        $book = CentralItem::create([
+            'title' => 'Obra Externa',
+            'item_type' => 'book',
+            'metadata' => ['title' => 'Obra Externa'],
+        ]);
+        \App\Models\LocalCopy::create([
+            'central_item_id' => $book->id,
+            'library_id' => $otherLib->id,
+            'quantity' => 1,
+            'status' => 'available',
+        ]);
+
+        $this->actingAs($manager)->post(route('catalog.reviews.store', $book->id), [
+            'rating' => 4,
+            'comment' => 'Tentando comentar obra alheia.',
+        ])->assertStatus(403);
+
+        $this->assertDatabaseMissing('book_reviews', [
+            'user_id' => $manager->id,
+            'central_item_id' => $book->id,
+        ]);
+    }
+
+    public function test_attendant_cannot_submit_book_review(): void
+    {
+        $library = \App\Models\Library::create(['name' => 'Lib Atendente', 'is_active' => true]);
+        $attendant = User::factory()->create(['role' => 'attendant']);
+        $attendant->libraries()->attach($library->id, ['role' => 'attendant']);
+
+        $book = CentralItem::create([
+            'title' => 'Obra Atendente',
+            'item_type' => 'book',
+            'metadata' => ['title' => 'Obra Atendente'],
+        ]);
+        \App\Models\LocalCopy::create([
+            'central_item_id' => $book->id,
+            'library_id' => $library->id,
+            'quantity' => 1,
+            'status' => 'available',
+        ]);
+
+        $this->actingAs($attendant)->post(route('catalog.reviews.store', $book->id), [
+            'rating' => 3,
+            'comment' => 'Comentário de atendente.',
+        ])->assertStatus(403);
+    }
+
+    public function test_library_manager_can_delete_own_comment_and_resubmit_without_unique_error(): void
+    {
+        $library = \App\Models\Library::create(['name' => 'Lib Delete', 'is_active' => true]);
+        $manager = User::factory()->create(['role' => 'manager']);
+        $manager->libraries()->attach($library->id, ['role' => 'manager']);
+
+        $book = CentralItem::create([
+            'title' => 'Obra Reavaliada',
+            'item_type' => 'book',
+            'metadata' => ['title' => 'Obra Reavaliada'],
+        ]);
+        \App\Models\LocalCopy::create([
+            'central_item_id' => $book->id,
+            'library_id' => $library->id,
+            'quantity' => 1,
+            'status' => 'available',
+        ]);
+
+        $this->actingAs($manager)->post(route('catalog.reviews.store', $book->id), [
+            'rating' => 3,
+            'comment' => 'Primeiro comentário.',
+        ])->assertRedirect();
+
+        $review = BookReview::where('user_id', $manager->id)->where('central_item_id', $book->id)->firstOrFail();
+
+        $this->actingAs($manager)->delete(route('catalog.reviews.destroy', $review->id))
+            ->assertRedirect();
+        $this->assertSoftDeleted('book_reviews', ['id' => $review->id]);
+
+        // Re-submitting restores soft-deleted review without unique constraint error
+        $this->actingAs($manager)->post(route('catalog.reviews.store', $book->id), [
+            'rating' => 5,
+            'comment' => 'Novo comentário após exclusão.',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('book_reviews', [
+            'id' => $review->id,
+            'deleted_at' => null,
+            'rating' => 5,
+            'comment' => 'Novo comentário após exclusão.',
+        ]);
+    }
 }

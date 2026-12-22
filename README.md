@@ -10,7 +10,7 @@ Este projeto é desenvolvido com foco em facilidade de uso em pequenas e médias
 
 *   **Backend:** PHP 8.4 + [Laravel 13](https://laravel.com/)
 *   **Banco de Dados:** [PostgreSQL 15](https://www.postgresql.org/) (com armazenamento JSONB e extensão `unaccent`)
-*   **Frontend:** Blade, Tailwind CSS 4 e Vite 8 (empacotando [html5-qrcode](https://github.com/mebjas/html5-qrcode) localmente)
+*   **Frontend:** Blade, Tailwind CSS 4 e Vite 8 (scanner híbrido com `BarcodeDetector` nativo e [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) empacotado localmente)
 *   **Arquitetura:** Dockerized (PHP-FPM + Nginx)
 
 ---

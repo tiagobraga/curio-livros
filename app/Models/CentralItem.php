@@ -27,7 +27,9 @@ class CentralItem extends Model
     {
         do {
             $code = \Illuminate\Support\Str::random(6);
-            $exists = static::where('share_code', $code)->exists();
+            $exists = \App\Support\ShareHelper::isReservedCode($code)
+                || static::where('share_code', $code)->exists()
+                || \App\Models\Library::whereRaw('UPPER(share_code) = ?', [strtoupper($code)])->exists();
         } while ($exists);
 
         return $code;

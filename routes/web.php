@@ -93,7 +93,7 @@ Route::middleware(['auth'])->group(function () {
 // Shared short URL route (public)
 Route::get('/{code}', [CatalogController::class, 'sharedView'])
     ->name('catalog.shared')
-    ->where('code', '^[A-Za-z0-9]{6}$');
+    ->where('code', '^[A-Za-z0-9]{3,12}$');
 
 
 

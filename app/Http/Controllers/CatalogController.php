@@ -9,6 +9,7 @@ use App\Models\Library;
 use App\Services\IsbnLookupService;
 use App\Services\CallNumberService;
 use App\Support\IsbnHelper;
+use App\Support\ShareHelper;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
@@ -190,6 +191,14 @@ class CatalogController extends Controller
         // Fetch paginated central items
         $items = $query->paginate(12)->withQueryString();
 
+        // Ensure every item on the current page has a share_code for instant sharing
+        foreach ($items as $item) {
+            if (empty($item->share_code)) {
+                $item->share_code = CentralItem::generateUniqueShareCode();
+                $item->save();
+            }
+        }
+
         return view('catalog.index', compact(
             'items', 'search', 'libraries', 'libraryFilter',
             'uniqueSubjects', 'authorFilter', 'subjectFilter',
@@ -250,6 +259,10 @@ class CatalogController extends Controller
             'shelf_location' => 'nullable|string|max:100',
             'quantity' => 'required|integer|min:1',
             'custom_fields_values' => 'nullable',
+
+            // Optional public comment from library owner/manager
+            'public_comment' => 'nullable|string|max:1000',
+            'public_rating' => 'nullable|integer|min:1|max:5',
         ]);
 
         // Valida permissão na unidade antes de criar/alterar obra central
@@ -417,6 +430,18 @@ class CatalogController extends Controller
             ]);
         }
 
+        if ($request->filled('public_comment') && $user->isOwnerOrManagerOf($libraryId)) {
+            $sanitizedComment = $this->sanitizeReviewComment($validated['public_comment'] ?? null);
+            if ($sanitizedComment !== null) {
+                $this->upsertBookReview(
+                    $user,
+                    $centralItem->id,
+                    (int) ($validated['public_rating'] ?? 5),
+                    $sanitizedComment
+                );
+            }
+        }
+
         session(['last_catalog_library_id' => $libraryId]);
 
         if ($suggestedEditCreated) {
@@ -450,7 +475,8 @@ class CatalogController extends Controller
             $item->share_code = CentralItem::generateUniqueShareCode();
             $item->save();
         }
-        $shortUrl = request()->getSchemeAndHttpHost() . '/' . $item->share_code;
+        $canonicalUrl = route('catalog.shared', $item->share_code);
+        $shortUrl = $canonicalUrl;
 
         // Carrega as cópias físicas nas bibliotecas
         $user = Auth::user();
@@ -482,7 +508,7 @@ class CatalogController extends Controller
         ];
 
         // Load reviews and stats
-        $reviews = \App\Models\BookReview::with('user')
+        $reviews = \App\Models\BookReview::with(['user.libraries'])
             ->where('central_item_id', $id)
             ->orderBy('created_at', 'desc')
             ->paginate(10);
@@ -492,6 +518,13 @@ class CatalogController extends Controller
         $userReview = \App\Models\BookReview::where('central_item_id', $id)
             ->where('user_id', Auth::id())
             ->first();
+
+        $itemLibraries = Library::whereIn(
+            'id',
+            $item->localCopies()->pluck('library_id')->all()
+        )->get(['id', 'name', 'owner_id']);
+        $itemLibraryIds = $itemLibraries->pluck('id')->all();
+        $canReview = $user ? $user->canReviewItem($item) : false;
 
         // Load loan history of the book strictly scoped to staff libraries (empty for readers)
         if ($user && ($user->isCurator() || $user->isAttendant())) {
@@ -508,8 +541,33 @@ class CatalogController extends Controller
             $loans = collect();
         }
 
+        $ownerReviewComment = $this->findOwnerReviewComment($item, $itemLibraries);
+        $ogImageMeta = ShareHelper::resolveOgImage($dublinCore['cover_url'] ?? null);
+        $ogDescription = ShareHelper::buildBookOgDescription($dublinCore, $ownerReviewComment);
+        $shareText = ShareHelper::buildBookShareText($item->title, $dublinCore['creator'] ?? null);
+        $shareLinks = ShareHelper::buildShareUrls($shortUrl, $shareText, $item->title);
+
         $isShared = false;
-        return view('catalog.show', compact('item', 'copies', 'dublinCore', 'reviews', 'avgRating', 'reviewsCount', 'userReview', 'loans', 'shortUrl', 'isShared'));
+        return view('catalog.show', compact(
+            'item',
+            'copies',
+            'dublinCore',
+            'reviews',
+            'avgRating',
+            'reviewsCount',
+            'userReview',
+            'loans',
+            'shortUrl',
+            'canonicalUrl',
+            'ogImageMeta',
+            'ogDescription',
+            'shareText',
+            'shareLinks',
+            'isShared',
+            'canReview',
+            'itemLibraryIds',
+            'itemLibraries'
+        ));
     }
 
     /**
@@ -527,8 +585,8 @@ class CatalogController extends Controller
             $targetLibrary = null;
             $libParam = $request->input('lib') ?: $request->input('library');
             if ($libParam) {
-                $targetLibrary = Library::where('share_code', $libParam)
-                    ->orWhere('id', is_numeric($libParam) ? $libParam : 0)
+                $targetLibrary = Library::whereRaw('UPPER(share_code) = ?', [strtoupper((string) $libParam)])
+                    ->when(is_numeric($libParam), fn ($q) => $q->orWhere('id', (int) $libParam))
                     ->first();
                 if ($targetLibrary) {
                     $copiesQuery->where('library_id', $targetLibrary->id);
@@ -550,7 +608,7 @@ class CatalogController extends Controller
                 'cover_url' => $metadata['cover_url'] ?? null
             ];
 
-            $reviews = \App\Models\BookReview::with('user')
+            $reviews = \App\Models\BookReview::with(['user.libraries'])
                 ->where('central_item_id', $item->id)
                 ->orderBy('created_at', 'desc')
                 ->paginate(10);
@@ -561,31 +619,141 @@ class CatalogController extends Controller
                 ? \App\Models\BookReview::where('central_item_id', $item->id)->where('user_id', Auth::id())->first()
                 : null;
 
+            $itemLibraries = Library::whereIn(
+                'id',
+                $item->localCopies()->pluck('library_id')->all()
+            )->get(['id', 'name', 'owner_id']);
+            $itemLibraryIds = $itemLibraries->pluck('id')->all();
+            $canReview = false;
+
             // Never expose loan history on public shared pages
             $loans = collect();
 
-            $shortUrl = request()->getSchemeAndHttpHost() . '/' . $item->share_code;
+            $canonicalUrl = route('catalog.shared', $item->share_code);
+            $shortUrl = $targetLibrary
+                ? route('catalog.shared', ['code' => $item->share_code, 'lib' => $targetLibrary->share_code])
+                : $canonicalUrl;
+
+            $ownerReviewComment = $this->findOwnerReviewComment(
+                $item,
+                $targetLibrary ? collect([$targetLibrary]) : $itemLibraries
+            );
+            $ogImageMeta = ShareHelper::resolveOgImage(
+                !empty($dublinCore['cover_url']) ? $dublinCore['cover_url'] : $targetLibrary?->custom_logo_url
+            );
+            $ogDescription = ShareHelper::buildBookOgDescription($dublinCore, $ownerReviewComment, $targetLibrary?->name);
+            $shareText = ShareHelper::buildBookShareText($item->title, $dublinCore['creator'] ?? null, $targetLibrary?->name);
+            $shareLinks = ShareHelper::buildShareUrls($shortUrl, $shareText, $item->title);
 
             $isShared = true;
-            return view('catalog.show', compact('item', 'copies', 'dublinCore', 'reviews', 'avgRating', 'reviewsCount', 'userReview', 'loans', 'shortUrl', 'isShared', 'targetLibrary'));
+            return view('catalog.show', compact(
+                'item',
+                'copies',
+                'dublinCore',
+                'reviews',
+                'avgRating',
+                'reviewsCount',
+                'userReview',
+                'loans',
+                'shortUrl',
+                'canonicalUrl',
+                'ogImageMeta',
+                'ogDescription',
+                'shareText',
+                'shareLinks',
+                'isShared',
+                'targetLibrary',
+                'canReview',
+                'itemLibraryIds',
+                'itemLibraries'
+            ));
         }
 
         // 2. Try to find a public Library
-        $library = Library::where('share_code', $code)->where('is_public_page', true)->first();
+        $library = Library::whereRaw('UPPER(share_code) = ?', [strtoupper((string) $code)])
+            ->where('is_public_page', true)
+            ->first();
         if ($library) {
-            // Load all local copies associated with this library
-            $copies = LocalCopy::with('centralItem')
+            // Load all local copies associated with this library including reviews
+            $copies = LocalCopy::with(['centralItem.reviews.user'])
                 ->where('library_id', $library->id)
                 ->where('status', 'available')
                 ->get();
 
-            $shortUrl = request()->getSchemeAndHttpHost() . '/' . $library->share_code;
+            foreach ($copies as $copy) {
+                if ($copy->centralItem && empty($copy->centralItem->share_code)) {
+                    $copy->centralItem->share_code = CentralItem::generateUniqueShareCode();
+                    $copy->centralItem->save();
+                }
+            }
 
-            return view('libraries.public_catalog', compact('library', 'copies', 'shortUrl'));
+            $managerUserIds = DB::table('library_user')
+                ->where('library_id', $library->id)
+                ->where('role', 'manager')
+                ->pluck('user_id')
+                ->all();
+            if ($library->owner_id) {
+                $managerUserIds[] = $library->owner_id;
+            }
+            $managerUserIds = array_values(array_unique(array_map('intval', $managerUserIds)));
+
+            $shortUrl = route('catalog.shared', $library->share_code);
+            $ogImageMeta = ShareHelper::resolveOgImage($library->custom_logo_url);
+            $ogDescription = ShareHelper::buildLibraryOgDescription($library, $copies->count());
+            $shareText = $library->name . ' — ' . __('Catálogo Público') . ' (Biblió)';
+            $shareLinks = ShareHelper::buildShareUrls($shortUrl, $shareText, $library->name);
+
+            return view('libraries.public_catalog', compact(
+                'library',
+                'copies',
+                'shortUrl',
+                'managerUserIds',
+                'ogImageMeta',
+                'ogDescription',
+                'shareText',
+                'shareLinks'
+            ));
         }
 
         // 3. Not found
         abort(404, 'Código inválido ou catálogo privado.');
+    }
+
+    /**
+     * Find the latest non-empty comment left by an owner or manager of the given libraries.
+     */
+    private function findOwnerReviewComment(CentralItem $item, $libraries): ?string
+    {
+        $libraryIds = $libraries->pluck('id')->all();
+        if (empty($libraryIds)) {
+            return null;
+        }
+
+        $staffIds = DB::table('library_user')
+            ->whereIn('library_id', $libraryIds)
+            ->where('role', 'manager')
+            ->pluck('user_id')
+            ->all();
+
+        foreach ($libraries as $lib) {
+            if (!empty($lib->owner_id)) {
+                $staffIds[] = (int) $lib->owner_id;
+            }
+        }
+
+        $staffIds = array_values(array_unique(array_map('intval', $staffIds)));
+        if (empty($staffIds)) {
+            return null;
+        }
+
+        $comment = \App\Models\BookReview::where('central_item_id', $item->id)
+            ->whereIn('user_id', $staffIds)
+            ->whereNotNull('comment')
+            ->where('comment', '!=', '')
+            ->orderByDesc('updated_at')
+            ->value('comment');
+
+        return $comment ? trim((string) $comment) : null;
     }
 
     /**
@@ -955,38 +1123,22 @@ class CatalogController extends Controller
     public function storeReview(Request $request, $id)
     {
         $user = Auth::user();
-        if (!$user->isLibraryUser()) {
-            abort(403, 'Apenas leitores podem avaliar livros.');
-        }
+        $item = CentralItem::findOrFail($id);
 
-        CentralItem::findOrFail($id);
+        if (!$user->canReviewItem($item)) {
+            abort(403, 'Apenas leitores ou gestores da biblioteca onde a obra está cadastrada podem avaliar ou comentar.');
+        }
 
         $validated = $request->validate([
             'rating' => 'required|integer|min:1|max:5',
             'comment' => 'nullable|string|max:1000',
         ]);
 
-        $comment = $validated['comment'] ?? null;
-        if ($comment) {
-            $swearWords = [
-                'filho da puta', 'filho da p.', 'puta', 'caralho', 'porra',
-                'merda', 'foder', 'bosta', 'cuceta', 'cu', 'viado', 'cacete'
-            ];
-            foreach ($swearWords as $word) {
-                $pattern = '/\b' . preg_quote($word, '/') . '\b/ui';
-                $comment = preg_replace($pattern, '***', $comment);
-            }
-        }
-
-        \App\Models\BookReview::updateOrCreate(
-            [
-                'user_id' => $user->id,
-                'central_item_id' => $id,
-            ],
-            [
-                'rating' => $validated['rating'],
-                'comment' => $comment,
-            ]
+        $this->upsertBookReview(
+            $user,
+            $item->id,
+            (int) $validated['rating'],
+            $this->sanitizeReviewComment($validated['comment'] ?? null)
         );
 
         return redirect()->back()->with('success', 'Sua avaliação foi publicada com sucesso!');
@@ -998,14 +1150,71 @@ class CatalogController extends Controller
     public function destroyReview($id)
     {
         $user = Auth::user();
-        if (!$user->isCurator()) {
-            abort(403, 'Acesso negado. Apenas curadores ou administradores podem apagar comentários.');
+        $review = \App\Models\BookReview::findOrFail($id);
+
+        if (!$user->isCurator() && $review->user_id !== $user->id) {
+            abort(403, 'Acesso negado. Apenas curadores, administradores ou o próprio autor podem apagar comentários.');
         }
 
-        $review = \App\Models\BookReview::findOrFail($id);
         $review->delete();
  
         return redirect()->back()->with('success', 'Comentário apagado com sucesso!');
+    }
+
+    /**
+     * Filter offensive terms from review comments and normalize empty strings to null.
+     */
+    private function sanitizeReviewComment(?string $comment): ?string
+    {
+        if ($comment === null) {
+            return null;
+        }
+
+        $trimmed = trim($comment);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $swearWords = [
+            'filho da puta', 'filho da p.', 'puta', 'caralho', 'porra',
+            'merda', 'foder', 'bosta', 'cuceta', 'cu', 'viado', 'cacete',
+        ];
+
+        foreach ($swearWords as $word) {
+            $pattern = '/\b' . preg_quote($word, '/') . '\b/ui';
+            $trimmed = preg_replace($pattern, '***', $trimmed);
+        }
+
+        return $trimmed;
+    }
+
+    /**
+     * Create, update, or restore (if previously soft-deleted) a user's review for a catalog item.
+     */
+    private function upsertBookReview(\App\Models\User $user, int $centralItemId, int $rating, ?string $comment): \App\Models\BookReview
+    {
+        $existing = \App\Models\BookReview::withTrashed()
+            ->where('user_id', $user->id)
+            ->where('central_item_id', $centralItemId)
+            ->first();
+
+        if ($existing) {
+            if ($existing->trashed()) {
+                $existing->restore();
+            }
+            $existing->update([
+                'rating' => $rating,
+                'comment' => $comment,
+            ]);
+            return $existing;
+        }
+
+        return \App\Models\BookReview::create([
+            'user_id' => $user->id,
+            'central_item_id' => $centralItemId,
+            'rating' => $rating,
+            'comment' => $comment,
+        ]);
     }
 
     /**

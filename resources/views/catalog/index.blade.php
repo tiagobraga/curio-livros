@@ -179,6 +179,7 @@
 
         @if($layout === 'list')
             <!-- Layout em Lista -->
+            <div class="space-y-3 mt-6">
                 @foreach($items as $item)
                     @php
                         $meta = $item->metadata;
@@ -187,9 +188,11 @@
                         $year = $meta['publication_year'] ?? '';
                         $cover = $meta['cover_url'] ?? null;
                         $tags = $meta['subjects'] ?? [];
+                        $itemShareUrl = route('catalog.shared', $item->share_code);
+                        $itemShareText = \App\Support\ShareHelper::buildBookShareText($item->title, $author);
                     @endphp
-                    <a href="{{ route('catalog.show', $item->id) }}" class="group p-4 bg-slate-900/30 hover:bg-slate-900/50 backdrop-blur border border-slate-800/80 rounded-2xl flex items-center justify-between gap-4 hover:border-slate-700 transition duration-200 block">
-                        <div class="flex items-center gap-4 flex-1 min-w-0">
+                    <div class="group p-4 bg-slate-900/30 hover:bg-slate-900/50 backdrop-blur border border-slate-800/80 rounded-2xl flex items-center justify-between gap-4 hover:border-slate-700 transition duration-200">
+                        <a href="{{ route('catalog.show', $item->id) }}" class="flex items-center gap-4 flex-1 min-w-0">
                             <!-- Cover miniatura -->
                             <div class="w-12 h-16 bg-slate-950 rounded-lg overflow-hidden border border-slate-800 flex-shrink-0 flex items-center justify-center">
                                 @if($cover)
@@ -228,15 +231,28 @@
                                     @endforeach
                                 </div>
                             </div>
-                        </div>
+                        </a>
 
-                        <!-- Action -->
-                        <div class="flex-shrink-0">
-                            <span class="inline-block bg-slate-900/60 group-hover:bg-slate-800 text-slate-300 border border-slate-800 font-bold px-4 py-2 rounded-xl text-xs transition duration-150">
+                        <!-- Actions -->
+                        <div class="flex-shrink-0 flex items-center gap-2">
+                            <button type="button"
+                                    onclick="openBiblioShareFromElement(this)"
+                                    data-share-heading="{{ __('Compartilhar Obra') }}"
+                                    data-share-title="{{ $item->title }}"
+                                    data-share-text="{{ $itemShareText }}"
+                                    data-share-url="{{ $itemShareUrl }}"
+                                    title="{{ __('Compartilhar') }}"
+                                    aria-label="{{ __('Compartilhar') }} {{ $item->title }}"
+                                    class="p-2 rounded-xl bg-slate-950 hover:bg-slate-850 text-slate-400 hover:text-primary border border-slate-800 transition duration-150 cursor-pointer">
+                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M7.217 10.907a2.25 2.25 0 1 0 0 2.186m0-2.186.003-.004c.007-.008.016-.017.027-.027m-.03.031a2.25 2.25 0 0 1 2.244-2.077H17.25a2.25 2.25 0 1 1-2.244 2.077H9.461m.827-1.977a2.25 2.25 0 1 0-2.243-2.077m0 2.077.001.002.002.003m-2.244-2.078c.07.03.14.062.21.095m0 0A2.25 2.25 0 1 1 5.922 14.1c-.07-.033-.14-.065-.21-.095m0 0a2.25 2.25 0 1 0 2.244 2.077H17.25a2.25 2.25 0 1 0-2.244-2.077H9.461" />
+                                </svg>
+                            </button>
+                            <a href="{{ route('catalog.show', $item->id) }}" class="inline-block bg-slate-900/60 hover:bg-slate-800 text-slate-300 border border-slate-800 font-bold px-4 py-2 rounded-xl text-xs transition duration-150">
                                 {{ __('Detalhes') }}
-                            </span>
+                            </a>
                         </div>
-                    </a>
+                    </div>
                 @endforeach
             </div>
         @else
@@ -250,10 +266,12 @@
                         $year = $meta['publication_year'] ?? '';
                         $cover = $meta['cover_url'] ?? null;
                         $tags = $meta['subjects'] ?? [];
+                        $itemShareUrl = route('catalog.shared', $item->share_code);
+                        $itemShareText = \App\Support\ShareHelper::buildBookShareText($item->title, $author);
                     @endphp
-                    <a href="{{ route('catalog.show', $item->id) }}" class="group bg-slate-900/40 hover:bg-slate-900/60 backdrop-blur border border-slate-800/80 hover:border-slate-700/80 rounded-2xl overflow-hidden flex flex-col shadow-lg transition duration-200 block">
+                    <div class="group bg-slate-900/40 hover:bg-slate-900/60 backdrop-blur border border-slate-800/80 hover:border-slate-700/80 rounded-2xl overflow-hidden flex flex-col shadow-lg transition duration-200">
                         <!-- Cover image container -->
-                        <div class="relative aspect-[3/4] bg-slate-950 flex items-center justify-center overflow-hidden border-b border-slate-850">
+                        <a href="{{ route('catalog.show', $item->id) }}" class="relative aspect-[3/4] bg-slate-950 flex items-center justify-center overflow-hidden border-b border-slate-850 block">
                             @if($cover)
                                 <img src="{{ $cover }}" alt="Capa de {{ $item->title }}" class="w-full h-full object-cover transition duration-300 group-hover:scale-105" loading="lazy">
                             @else
@@ -270,23 +288,40 @@
                             <span class="absolute top-3 right-3 text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-slate-950/80 border border-slate-800 text-slate-400">
                                 {{ $item->item_type === 'book' ? __('Livro') : $item->item_type }}
                             </span>
-                        </div>
+                        </a>
 
                         <!-- Book info -->
                         <div class="p-5 flex-1 flex flex-col justify-between">
                             <div class="space-y-1.5">
-                                <h3 class="font-bold text-slate-100 group-hover:text-primary transition duration-150 line-clamp-2">
-                                    {{ $item->title }}
-                                </h3>
+                                <a href="{{ route('catalog.show', $item->id) }}" class="block">
+                                    <h3 class="font-bold text-slate-100 group-hover:text-primary transition duration-150 line-clamp-2">
+                                        {{ $item->title }}
+                                    </h3>
+                                </a>
                                 <p class="text-xs text-slate-400 truncate">{{ $author }}</p>
                                 <p class="text-[10px] text-slate-500 mb-2">
                                     {{ $publisher }} {{ $year ? "• {$year}" : "" }}
                                 </p>
                                 
-                                <!-- Discrete "Mais detalhes" link -->
-                                <span class="inline-flex items-center gap-1 text-xs font-semibold text-accent group-hover:text-accent-hover transition duration-150">
-                                    {{ __('Mais detalhes') }} &rarr;
-                                </span>
+                                <div class="flex items-center justify-between gap-2 pt-1">
+                                    <!-- Discrete "Mais detalhes" link -->
+                                    <a href="{{ route('catalog.show', $item->id) }}" class="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:text-accent-hover transition duration-150">
+                                        {{ __('Mais detalhes') }} &rarr;
+                                    </a>
+                                    <button type="button"
+                                            onclick="openBiblioShareFromElement(this)"
+                                            data-share-heading="{{ __('Compartilhar Obra') }}"
+                                            data-share-title="{{ $item->title }}"
+                                            data-share-text="{{ $itemShareText }}"
+                                            data-share-url="{{ $itemShareUrl }}"
+                                            title="{{ __('Compartilhar') }}"
+                                            aria-label="{{ __('Compartilhar') }} {{ $item->title }}"
+                                            class="p-1.5 rounded-lg bg-slate-950 hover:bg-slate-850 text-slate-500 hover:text-primary border border-slate-800 transition duration-150 cursor-pointer">
+                                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-3.5 h-3.5">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M7.217 10.907a2.25 2.25 0 1 0 0 2.186m0-2.186.003-.004c.007-.008.016-.017.027-.027m-.03.031a2.25 2.25 0 0 1 2.244-2.077H17.25a2.25 2.25 0 1 1-2.244 2.077H9.461m.827-1.977a2.25 2.25 0 1 0-2.243-2.077m0 2.077.001.002.002.003m-2.244-2.078c.07.03.14.062.21.095m0 0A2.25 2.25 0 1 1 5.922 14.1c-.07-.033-.14-.065-.21-.095m0 0a2.25 2.25 0 1 0 2.244 2.077H17.25a2.25 2.25 0 1 0-2.244-2.077H9.461" />
+                                        </svg>
+                                    </button>
+                                </div>
                             </div>
 
                             <!-- Subjects / Tags -->
@@ -305,7 +340,7 @@
                                 </div>
                             @endif
                         </div>
-                    </a>
+                    </div>
                 @endforeach
             </div>
         @endif
@@ -316,6 +351,8 @@
         </div>
     @endif
 </div>
+
+@include('partials.share-modal')
 @endsection
 
 @section('scripts')

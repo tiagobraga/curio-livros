@@ -45,60 +45,43 @@
     @endif
 
     @php
-        // Detect actual host and scheme from request (bypasses Docker localhost APP_URL limitation)
-        $host = request()->getHost();
-        $proto = request()->header('X-Forwarded-Proto');
-        if (empty($proto)) {
-            $proto = request()->isSecure() ? 'https' : 'http';
-        }
-        if ($host !== 'localhost' && $host !== '127.0.0.1') {
-            $proto = 'https';
-        }
-
-        // Build the absolute short URL
-        $ogUrl = $proto . '://' . $host . '/' . $item->share_code;
-
-        // Build the absolute cover image URL
-        $ogImage = null;
-        if (!empty($dublinCore['cover_url'])) {
-            $coverUrl = $dublinCore['cover_url'];
-            if (str_starts_with($coverUrl, 'http://') || str_starts_with($coverUrl, 'https://')) {
-                $ogImage = $coverUrl;
-            } else {
-                $cleanPath = ltrim($coverUrl, '/');
-                $ogImage = $proto . '://' . $host . '/' . $cleanPath;
-            }
-            // Promote to HTTPS in production
-            if ($host !== 'localhost' && $host !== '127.0.0.1' && str_starts_with($ogImage, 'http://')) {
-                $ogImage = str_replace('http://', 'https://', $ogImage);
-            }
-        }
-        
-        $ogDescription = !empty($dublinCore['creator']) && $dublinCore['creator'] !== 'Autor desconhecido'
-            ? "Obra por " . $dublinCore['creator'] . ". " . Str::limit(strip_tags($dublinCore['description'] ?? ''), 150)
-            : Str::limit(strip_tags($dublinCore['description'] ?? ''), 150);
+        $canonicalUrl = $canonicalUrl ?? route('catalog.shared', $item->share_code);
+        $shortUrl = $shortUrl ?? $canonicalUrl;
+        $ogImageMeta = $ogImageMeta ?? \App\Support\ShareHelper::resolveOgImage($dublinCore['cover_url'] ?? null);
+        $ogDescription = $ogDescription ?? \App\Support\ShareHelper::buildBookOgDescription($dublinCore);
+        $shareText = $shareText ?? \App\Support\ShareHelper::buildBookShareText($item->title, $dublinCore['creator'] ?? null);
+        $shareLinks = $shareLinks ?? \App\Support\ShareHelper::buildShareUrls($shortUrl, $shareText, $item->title);
     @endphp
 
     <!-- Canonical link (forces Zotero to save the short URL as the main source and snapshot target) -->
-    <link rel="canonical" href="{{ $ogUrl }}" />
+    <link rel="canonical" href="{{ $canonicalUrl }}" />
 
-    <!-- Open Graph (Facebook, WhatsApp, Slack, etc.) -->
+    <!-- Open Graph (Facebook, WhatsApp, Slack, LinkedIn, etc.) -->
     <meta property="og:site_name" content="Biblió" />
+    <meta property="og:locale" content="{{ str_replace('-', '_', app()->getLocale()) }}" />
     <meta property="og:title" content="{{ $item->title }}" />
     <meta property="og:description" content="{{ $ogDescription }}" />
     <meta property="og:type" content="book" />
-    <meta property="og:url" content="{{ $ogUrl }}" />
-    @if($ogImage)
-        <meta property="og:image" content="{{ $ogImage }}" />
+    <meta property="og:url" content="{{ $canonicalUrl }}" />
+    <meta property="og:image" content="{{ $ogImageMeta['url'] }}" />
+    @if(!empty($ogImageMeta['secure_url']))
+        <meta property="og:image:secure_url" content="{{ $ogImageMeta['secure_url'] }}" />
     @endif
+    @if(!empty($ogImageMeta['type']))
+        <meta property="og:image:type" content="{{ $ogImageMeta['type'] }}" />
+    @endif
+    @if(!empty($ogImageMeta['width']) && !empty($ogImageMeta['height']))
+        <meta property="og:image:width" content="{{ $ogImageMeta['width'] }}" />
+        <meta property="og:image:height" content="{{ $ogImageMeta['height'] }}" />
+    @endif
+    <meta property="og:image:alt" content="{{ $item->title }}" />
 
     <!-- Twitter Card (Twitter/X) -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="{{ $item->title }}" />
     <meta name="twitter:description" content="{{ $ogDescription }}" />
-    @if($ogImage)
-        <meta name="twitter:image" content="{{ $ogImage }}" />
-    @endif
+    <meta name="twitter:image" content="{{ $ogImageMeta['url'] }}" />
+    <meta name="twitter:image:alt" content="{{ $item->title }}" />
 @endsection
 
 @section('content')
@@ -170,12 +153,24 @@
                             </div>
                         </div>
                     </div>
-                    <div class="flex items-center gap-2.5 flex-shrink-0">
-                        <button onclick="openShareModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-4 py-2.5 rounded-xl text-xs font-semibold transition duration-150 shadow-sm flex items-center gap-2">
+                    <div class="flex items-center gap-2 flex-wrap sm:flex-nowrap flex-shrink-0">
+                        <a href="{{ $shareLinks['whatsapp'] }}"
+                           target="_blank"
+                           rel="noopener noreferrer"
+                           title="{{ __('Compartilhar no WhatsApp') }}"
+                           aria-label="{{ __('Compartilhar no WhatsApp') }}"
+                           class="text-white px-3.5 py-2.5 rounded-xl text-xs font-semibold transition duration-150 shadow-sm flex items-center gap-1.5 hover:opacity-95 active:scale-95"
+                           style="background-color: #25D366;">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
+                                <path fill="currentColor" d="M12.031 2a9.978 9.978 0 0 0-9.969 9.97c0 1.96.562 3.79 1.53 5.34l-1.02 3.72 3.82-1.002a9.92 9.92 0 0 0 4.64 1.162h.004a9.977 9.977 0 0 0 9.969-9.97A9.977 9.977 0 0 0 12.03 2m0 1.5a8.478 8.478 0 0 1 8.469 8.47 8.478 8.478 0 0 1-8.469 8.47 8.43 8.43 0 0 1-4.09-1.05l-.29-.17-2.31.6.61-2.22-.19-.3A8.44 8.44 0 0 1 3.53 11.97 8.478 8.478 0 0 1 12.03 3.5m-3.4 3.71c-.13 0-.32.05-.49.24-.17.18-.67.66-.67 1.6s.69 1.86.79 2c.09.13 1.35 2.06 3.28 2.89.46.2 1.02.32 1.37.37.5.07.96.05 1.32-.01.4-.06 1.23-.5 1.4-1 .17-.49.17-.91.12-1-.05-.08-.18-.13-.38-.23s-1.2-.59-1.39-.65-.32-.1-.46.1c-.14.2-.55.7-.68.85-.12.14-.25.16-.45.06-.2-.1-1.07-.4-2.04-1.26-.75-.67-1.25-1.5-1.4-1.74-.15-.24-.02-.37.1-.5.11-.11.25-.29.38-.44.13-.15.17-.25.26-.41.09-.17.04-.32-.02-.45s-.62-1.5-.85-2.04c-.23-.55-.49-.47-.67-.48Z"/>
+                            </svg>
+                            <span class="hidden sm:inline">WhatsApp</span>
+                        </a>
+                        <button type="button" onclick="openShareModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-4 py-2.5 rounded-xl text-xs font-semibold transition duration-150 shadow-sm flex items-center gap-2 cursor-pointer">
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4 text-slate-400">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M7.217 10.907a2.25 2.25 0 1 0 0 2.186m0-2.186.003-.004c.007-.008.016-.017.027-.027m-.03.031a2.25 2.25 0 0 1 2.244-2.077H17.25a2.25 2.25 0 1 1-2.244 2.077H9.461m.827-1.977a2.25 2.25 0 1 0-2.243-2.077m0 2.077.001.002.002.003m-2.244-2.078c.07.03.14.062.21.095m0 0A2.25 2.25 0 1 1 5.922 14.1c-.07-.033-.14-.065-.21-.095m0 0a2.25 2.25 0 1 0 2.244 2.077H17.25a2.25 2.25 0 1 0-2.244-2.077H9.461" />
                             </svg>
-                            Compartilhar
+                            {{ __('Compartilhar') }}
                         </button>
                         @if(empty($isShared) && (Auth::user()?->isAttendant() || Auth::user()?->isCurator()))
                             <a href="{{ route('catalog.edit', $item->id) }}" class="bg-primary hover:bg-primary-hover text-white px-4 py-2.5 rounded-xl text-xs font-semibold transition duration-150 shadow-md">
@@ -420,7 +415,7 @@
 
     <!-- Reviews and Ratings Section -->
     <div class="space-y-6">
-        @if(Auth::user()?->isLibraryUser())
+        @if(empty($isShared) && !empty($canReview))
             <div class="bg-slate-900/30 backdrop-blur border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-4">
                 <h3 class="text-lg font-bold text-slate-100">{{ $userReview ? 'Editar Minha Avaliação' : 'Deixar uma Avaliação' }}</h3>
                 <form action="{{ route('catalog.reviews.store', $item->id) }}" method="POST" class="space-y-4">
@@ -464,10 +459,23 @@
             @else
                 <div class="divide-y divide-slate-850/50 space-y-6">
                     @foreach($reviews as $review)
+                        @php
+                            $managedLib = $review->user->libraries->first(
+                                fn ($l) => ($l->pivot->role ?? null) === 'manager' && in_array($l->id, $itemLibraryIds ?? [])
+                            );
+                            if (!$managedLib && isset($itemLibraries)) {
+                                $managedLib = $itemLibraries->first(fn ($l) => (int) $l->owner_id === (int) $review->user_id);
+                            }
+                        @endphp
                         <div class="pt-6 first:pt-0 flex flex-col md:flex-row md:items-start justify-between gap-4">
                             <div class="space-y-2">
-                                <div class="flex items-center gap-3">
+                                <div class="flex items-center gap-2.5 flex-wrap">
                                     <span class="font-bold text-sm text-slate-200">{{ $review->user->name }}</span>
+                                    @if($managedLib)
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary border border-primary/20">
+                                            {{ __('Gestor') }} · {{ $managedLib->name }}
+                                        </span>
+                                    @endif
                                     <div class="flex text-amber-400">
                                         @for($i = 1; $i <= 5; $i++)
                                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5 {{ $i <= $review->rating ? 'text-amber-400' : 'text-slate-750' }}">
@@ -484,7 +492,7 @@
                                 @endif
                             </div>
                             
-                            @if(Auth::user()?->isCurator())
+                            @if(empty($isShared) && (Auth::user()?->isCurator() || (Auth::check() && Auth::id() === $review->user_id)))
                                 <div class="flex-shrink-0">
                                     <form action="{{ route('catalog.reviews.destroy', $review->id) }}" method="POST" onsubmit="return confirm('Deseja realmente apagar esta avaliação?')">
                                         @csrf
@@ -515,160 +523,40 @@
 <span class="Z3988" title="ctx_ver=Z39.88-2004&amp;rft_val_fmt=info%3Aofi%2Ffmt%3Akev%3Amtx%3Abook&amp;rft.genre=book&amp;rft.btitle={{ urlencode($item->title) }}&amp;rft.author={{ urlencode($dublinCore['creator']) }}&amp;rft.pub={{ urlencode($dublinCore['publisher']) }}&amp;rft.date={{ urlencode($dublinCore['date']) }}&amp;rft.isbn={{ urlencode($item->isbn) }}"></span>
 
 <!-- Zotero JSON-LD metadata -->
-<script type="application/ld+json">
-{
-    "{!! '@' !!}context": "https://schema.org",
-    "{!! '@' !!}type": "Book",
-    "name": "{{ $item->title }}",
-    "description": {!! json_encode($synopsis) !!},
-    "author": {
-        "{!! '@' !!}type": "Person",
-        "name": "{{ $dublinCore['creator'] }}"
-    },
-    "publisher": {
-        "{!! '@' !!}type": "Organization",
-        "name": "{{ $dublinCore['publisher'] }}"
-    },
-    "datePublished": "{{ $dublinCore['date'] }}",
-    "isbn": "{{ $item->isbn }}"
-}
-</script>
+@php
+    $jsonLd = [
+        '@context' => 'https://schema.org',
+        '@type' => 'Book',
+        'name' => $item->title,
+        'description' => $synopsis,
+        'author' => [
+            '@type' => 'Person',
+            'name' => $dublinCore['creator'],
+        ],
+        'publisher' => [
+            '@type' => 'Organization',
+            'name' => $dublinCore['publisher'],
+        ],
+        'datePublished' => (string) $dublinCore['date'],
+        'isbn' => $item->isbn ?: null,
+        'url' => $canonicalUrl,
+        'image' => $ogImageMeta['url'] ?? null,
+    ];
+    $jsonLd = array_filter($jsonLd, fn ($v) => $v !== null);
+@endphp
+<script type="application/ld+json">{!! json_encode($jsonLd, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_HEX_TAG) !!}</script>
 
-<!-- Share Modal Backdrop -->
-<div id="share-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm hidden">
-    <!-- Modal Panel -->
-    <div class="bg-slate-900 border border-slate-800 rounded-3xl p-6 max-w-md w-full mx-4 shadow-2xl relative transform transition duration-300 scale-95 opacity-0" id="share-modal-panel">
-        <!-- Header -->
-        <div class="flex items-center justify-between pb-4 border-b border-slate-850">
-            <h3 class="text-sm uppercase font-bold text-slate-400 tracking-wider">Compartilhar Obra</h3>
-            <button onclick="closeShareModal()" class="text-slate-500 hover:text-slate-350 transition">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-5 h-5">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-                </svg>
-            </button>
-        </div>
-
-        <!-- Social Icons Row -->
-        <div class="flex items-center justify-around gap-2 py-6 text-center">
-            <!-- WhatsApp -->
-            <a href="https://api.whatsapp.com/send?text={{ rawurlencode($item->title) }}%20-%20{{ urlencode($shortUrl) }}" target="_blank" class="flex flex-col items-center gap-1.5 group">
-                <div class="w-12 h-12 rounded-full text-white flex items-center justify-center shadow-md hover:scale-105 active:scale-95 transition duration-150" style="background-color: #25D366;">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" viewBox="0 0 24 24">
-                        <path fill="currentColor" d="M12.031 2a9.978 9.978 0 0 0-9.969 9.97c0 1.96.562 3.79 1.53 5.34l-1.02 3.72 3.82-1.002a9.92 9.92 0 0 0 4.64 1.162h.004a9.977 9.977 0 0 0 9.969-9.97A9.977 9.977 0 0 0 12.03 2m0 1.5a8.478 8.478 0 0 1 8.469 8.47 8.478 8.478 0 0 1-8.469 8.47 8.43 8.43 0 0 1-4.09-1.05l-.29-.17-2.31.6.61-2.22-.19-.3A8.44 8.44 0 0 1 3.53 11.97 8.478 8.478 0 0 1 12.03 3.5m-3.4 3.71c-.13 0-.32.05-.49.24-.17.18-.67.66-.67 1.6s.69 1.86.79 2c.09.13 1.35 2.06 3.28 2.89.46.2 1.02.32 1.37.37.5.07.96.05 1.32-.01.4-.06 1.23-.5 1.4-1 .17-.49.17-.91.12-1-.05-.08-.18-.13-.38-.23s-1.2-.59-1.39-.65-.32-.1-.46.1c-.14.2-.55.7-.68.85-.12.14-.25.16-.45.06-.2-.1-1.07-.4-2.04-1.26-.75-.67-1.25-1.5-1.4-1.74-.15-.24-.02-.37.1-.5.11-.11.25-.29.38-.44.13-.15.17-.25.26-.41.09-.17.04-.32-.02-.45s-.62-1.5-.85-2.04c-.23-.55-.49-.47-.67-.48Z"/>
-                    </svg>
-                </div>
-                <span class="text-[10px] text-slate-500 font-bold">WhatsApp</span>
-            </a>
-
-            <!-- Twitter / X -->
-            <a href="https://twitter.com/intent/tweet?url={{ urlencode($shortUrl) }}&text={{ urlencode($item->title) }}" target="_blank" class="flex flex-col items-center gap-1.5 group">
-                <div class="w-12 h-12 rounded-full text-white flex items-center justify-center shadow-md hover:scale-105 active:scale-95 transition duration-150" style="background-color: #000000;">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24">
-                        <path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
-                    </svg>
-                </div>
-                <span class="text-[10px] text-slate-500 font-bold">Twitter</span>
-            </a>
-
-            <!-- Facebook -->
-            <a href="https://www.facebook.com/sharer/sharer.php?u={{ urlencode($shortUrl) }}" target="_blank" class="flex flex-col items-center gap-1.5 group">
-                <div class="w-12 h-12 rounded-full text-white flex items-center justify-center shadow-md hover:scale-105 active:scale-95 transition duration-150" style="background-color: #1877F2;">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" viewBox="0 0 24 24">
-                        <path fill="currentColor" d="M22 12c0-5.52-4.48-10-10-10S2 6.48 2 12c0 4.84 3.44 8.87 8 9.8V15H8v-3h2V9.5C10 7.57 11.57 6 13.5 6H16v3h-2c-.55 0-1 .45-1 1v2h3v3h-3v6.8c4.56-.93 8-4.96 8-9.8z"/>
-                    </svg>
-                </div>
-                <span class="text-[10px] text-slate-500 font-bold">Facebook</span>
-            </a>
-
-            <!-- LinkedIn -->
-            <a href="https://www.linkedin.com/sharing/share-offsite/?url={{ urlencode($shortUrl) }}" target="_blank" class="flex flex-col items-center gap-1.5 group">
-                <div class="w-12 h-12 rounded-full text-white flex items-center justify-center shadow-md hover:scale-105 active:scale-95 transition duration-150" style="background-color: #0077B5;">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" viewBox="0 0 24 24">
-                        <path fill="currentColor" d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.32 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.79M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z"/>
-                    </svg>
-                </div>
-                <span class="text-[10px] text-slate-500 font-bold">LinkedIn</span>
-            </a>
-
-            <!-- Email -->
-            <a href="mailto:?subject={{ rawurlencode('Confira esta obra no Biblió') }}&body={{ rawurlencode('Veja esta incrível obra catalogada: ' . $item->title . "\n\n" . $shortUrl) }}" class="flex flex-col items-center gap-1.5 group">
-                <div class="w-12 h-12 rounded-full text-white flex items-center justify-center shadow-md hover:scale-105 active:scale-95 transition duration-150" style="background-color: #64748B;">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="m3 7l9 6l9-6M5 19h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2Z"/>
-                    </svg>
-                </div>
-                <span class="text-[10px] text-slate-500 font-bold">E-mail</span>
-            </a>
-        </div>
-
-        <!-- Copy Link Field -->
-        <div class="space-y-1.5">
-            <label class="block text-xs uppercase font-bold text-slate-500 tracking-wider">Link Curto</label>
-            <div class="flex gap-2">
-                <input type="text" id="share-link-input" readonly value="{{ $shortUrl }}" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-300 focus:outline-none">
-                <button onclick="copyShareLink()" id="copy-btn" class="bg-primary hover:bg-primary-hover text-white font-semibold px-4 py-2.5 rounded-xl text-xs transition duration-150 flex-shrink-0">
-                    Copiar
-                </button>
-            </div>
-        </div>
-    </div>
-</div>
+@include('partials.share-modal', [
+    'defaultShareHeading' => __('Compartilhar Obra'),
+    'defaultShareTitle' => $item->title,
+    'defaultShareText' => $shareText,
+    'defaultShareUrl' => $shortUrl,
+    'defaultShareLinks' => $shareLinks,
+])
 @endsection
 
 @section('scripts')
 <script>
-    function openShareModal() {
-        const modal = document.getElementById('share-modal');
-        const panel = document.getElementById('share-modal-panel');
-        modal.classList.remove('hidden');
-        setTimeout(() => {
-            panel.classList.remove('scale-95', 'opacity-0');
-            panel.classList.add('scale-100', 'opacity-100');
-        }, 10);
-    }
-
-    // Close share modal
-    function closeShareModal() {
-        const modal = document.getElementById('share-modal');
-        const panel = document.getElementById('share-modal-panel');
-        panel.classList.remove('scale-100', 'opacity-100');
-        panel.classList.add('scale-95', 'opacity-0');
-        setTimeout(() => {
-            modal.classList.add('hidden');
-        }, 300);
-    }
-
-    // Copy direct short link
-    function copyShareLink() {
-        const input = document.getElementById('share-link-input');
-        const btn = document.getElementById('copy-btn');
-        input.select();
-        navigator.clipboard.writeText(input.value).then(() => {
-            btn.innerText = 'Copiado!';
-            btn.classList.remove('bg-primary', 'hover:bg-primary-hover');
-            btn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
-            setTimeout(() => {
-                btn.innerText = 'Copiar';
-                btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
-                btn.classList.add('bg-primary', 'hover:bg-primary-hover');
-            }, 2000);
-        });
-    }
-
-    // Modal click outside to close
-    document.getElementById('share-modal').addEventListener('click', function(e) {
-        if (e.target === this) {
-            closeShareModal();
-        }
-    });
-
-    // Close modal on Escape key press
-    document.addEventListener('keydown', function(e) {
-        if (e.key === 'Escape') {
-            closeShareModal();
-        }
-    });
-
     document.addEventListener('DOMContentLoaded', function() {
         // Synopsis toggle
         const btnToggleSynopsis = document.getElementById('btn-toggle-synopsis');

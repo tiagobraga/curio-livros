@@ -1,16 +1,17 @@
-import {
-    Html5Qrcode,
-    Html5QrcodeSupportedFormats,
-    Html5QrcodeScannerState,
-} from 'html5-qrcode';
+import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
+import zxingWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url';
 
-const SUPPORTED_FORMATS = [
-    Html5QrcodeSupportedFormats.EAN_13,
-    Html5QrcodeSupportedFormats.EAN_8,
-    Html5QrcodeSupportedFormats.UPC_A,
-    Html5QrcodeSupportedFormats.UPC_E,
-    Html5QrcodeSupportedFormats.CODE_128,
-];
+const WASM_FORMATS = ['ISBN', 'EAN13', 'EAN8', 'UPCA', 'UPCE', 'Code128'];
+const NATIVE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'];
+const MAX_VIDEO_FRAME_DIM = 1280;
+const MAX_PHOTO_DIM = 1600;
+const SCAN_INTERVAL_MS = 120;
+
+prepareZXingModule({
+    overrides: {
+        locateFile: (path, prefix) => (path.endsWith('.wasm') ? zxingWasmUrl : prefix + path),
+    },
+});
 
 /**
  * Normalize an ISBN string keeping a trailing 'X' only for ISBN-10.
@@ -79,28 +80,167 @@ function playFeedbackBeep() {
     }
 }
 
-function selectPreferredBackCamera(cameras) {
-    if (!Array.isArray(cameras) || cameras.length === 0) {
+async function createNativeBarcodeDetector() {
+    if (typeof window === 'undefined' || !('BarcodeDetector' in window)) {
         return null;
     }
 
-    const backRegex = /back|rear|traseira|environment/i;
-    const avoidRegex = /ultra|wide|macro|tele|depth/i;
+    try {
+        if (typeof window.BarcodeDetector.getSupportedFormats === 'function') {
+            const supported = await window.BarcodeDetector.getSupportedFormats();
+            if (!Array.isArray(supported) || !supported.includes('ean_13')) {
+                return null;
+            }
+            const formats = NATIVE_FORMATS.filter((f) => supported.includes(f));
+            return formats.length > 0 ? new window.BarcodeDetector({ formats }) : null;
+        }
+        return new window.BarcodeDetector({ formats: NATIVE_FORMATS });
+    } catch {
+        return null;
+    }
+}
 
-    const backCameras = cameras.filter((cam) => backRegex.test(cam.label || ''));
-    if (backCameras.length > 0) {
-        const mainBack = backCameras.find((cam) => !avoidRegex.test(cam.label || ''));
-        return (mainBack || backCameras[0]).id;
+function waitForVideoReady(videoEl, timeoutMs = 6000) {
+    if (videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+        return Promise.resolve();
     }
 
-    return cameras[cameras.length - 1].id;
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        const finish = (err = null) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            videoEl.removeEventListener('loadeddata', onReady);
+            videoEl.removeEventListener('loadedmetadata', onReady);
+            videoEl.removeEventListener('playing', onReady);
+            if (err) reject(err);
+            else resolve();
+        };
+
+        const onReady = () => {
+            if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+                finish();
+            }
+        };
+
+        const timer = setTimeout(() => {
+            finish(new Error('VIDEO_READY_TIMEOUT'));
+        }, timeoutMs);
+
+        videoEl.addEventListener('loadeddata', onReady);
+        videoEl.addEventListener('loadedmetadata', onReady);
+        videoEl.addEventListener('playing', onReady);
+    });
+}
+
+async function openCameraStream(explicitCameraId = null) {
+    const constraintSets = explicitCameraId
+        ? [
+              {
+                  audio: false,
+                  video: {
+                      deviceId: { exact: explicitCameraId },
+                      width: { ideal: 1280 },
+                      height: { ideal: 720 },
+                  },
+              },
+              {
+                  audio: false,
+                  video: { deviceId: { exact: explicitCameraId } },
+              },
+          ]
+        : [
+              {
+                  audio: false,
+                  video: {
+                      facingMode: { ideal: 'environment' },
+                      width: { ideal: 1280 },
+                      height: { ideal: 720 },
+                  },
+              },
+              {
+                  audio: false,
+                  video: { facingMode: 'environment' },
+              },
+              {
+                  audio: false,
+                  video: true,
+              },
+          ];
+
+    let lastErr = null;
+    for (const constraints of constraintSets) {
+        try {
+            return await navigator.mediaDevices.getUserMedia(constraints);
+        } catch (err) {
+            lastErr = err;
+            if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError' || err?.name === 'NotReadableError') {
+                throw err;
+            }
+        }
+    }
+
+    throw lastErr || new Error('CAMERA_UNAVAILABLE');
+}
+
+async function loadImageToCanvas(file, maxDim = MAX_PHOTO_DIM) {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) {
+        throw new Error('CANVAS_UNSUPPORTED');
+    }
+
+    const drawScaled = (source, width, height) => {
+        const largest = Math.max(width, height);
+        const scale = largest > maxDim ? maxDim / largest : 1;
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+        return { canvas, ctx };
+    };
+
+    if (typeof createImageBitmap === 'function') {
+        try {
+            const bitmap = await createImageBitmap(file);
+            try {
+                return drawScaled(bitmap, bitmap.width, bitmap.height);
+            } finally {
+                bitmap.close?.();
+            }
+        } catch {
+            // Fall through to HTMLImageElement loader
+        }
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    try {
+        const img = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('IMAGE_LOAD_FAILED'));
+            el.src = objectUrl;
+        });
+        return drawScaled(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+    } finally {
+        URL.revokeObjectURL(objectUrl);
+    }
+}
+
+function pickBestCandidate(rawTexts) {
+    const normalizedList = rawTexts.map((t) => normalizeIsbn(t)).filter(Boolean);
+    if (normalizedList.length === 0) return '';
+
+    const validIsbn = normalizedList.find((c) => isValidIsbn(c));
+    return validIsbn || normalizedList[0];
 }
 
 /**
- * Create a resilient 1D barcode scanner controller for catalog creation.
+ * Create a resilient cross-browser 1D barcode scanner (iOS Safari, Android, Desktop).
+ * Uses native getUserMedia + hybrid BarcodeDetector / zxing-wasm (WebAssembly).
  */
 export function createBarcodeScanner({
-    readerId,
+    videoEl,
     containerEl,
     startBtnEl,
     stopBtnEl,
@@ -110,15 +250,24 @@ export function createBarcodeScanner({
     fileInputEl,
     errorBoxEl,
     errorTextEl,
+    statusEl,
     i18n = {},
     onDetected,
 }) {
-    let html5QrCode = null;
-    let isProcessingScan = false;
+    let mediaStream = null;
+    let videoTrack = null;
+    let nativeDetector = null;
+    let nativeDetectorReady = false;
+    let offscreenCanvas = null;
+    let offscreenCtx = null;
+    let scanTimer = null;
+    let scanSessionId = 0;
+    let isScanning = false;
     let isStarting = false;
+    let isProcessingScan = false;
     let isTorchOn = false;
-    let torchFeature = null;
-    let activeCameraId = null;
+    let supportsTorch = false;
+    let tickCount = 0;
     let lastCandidate = '';
     let candidateCount = 0;
     let lastCandidateAt = 0;
@@ -136,6 +285,11 @@ export function createBarcodeScanner({
         errorBoxEl.classList.add('hidden');
     };
 
+    const setStatus = (message) => {
+        if (!statusEl) return;
+        statusEl.textContent = message || '';
+    };
+
     const setScanningUI = (active) => {
         if (containerEl) containerEl.classList.toggle('hidden', !active);
         if (startBtnEl) startBtnEl.classList.toggle('hidden', active);
@@ -150,7 +304,7 @@ export function createBarcodeScanner({
         const name = err?.name || '';
         const msg = String(err?.message || err || '');
 
-        if (name === 'NotAllowedError' || /permission|denied/i.test(msg)) {
+        if (name === 'NotAllowedError' || name === 'SecurityError' || /permission|denied/i.test(msg)) {
             return i18n.cameraPermissionDenied || 'Permissão da câmera negada. Autorize o uso da câmera nas configurações do navegador.';
         }
         if (name === 'NotFoundError' || /no camera|device not found|requested device/i.test(msg)) {
@@ -163,17 +317,6 @@ export function createBarcodeScanner({
             return i18n.cameraOverconstrained || 'A câmera selecionada não suporta a configuração solicitada. Tente outra lente.';
         }
         return i18n.cameraGenericError || 'Não foi possível acessar a câmera. Verifique se está em HTTPS e se concedeu permissão.';
-    };
-
-    const ensureInstance = () => {
-        if (!html5QrCode) {
-            html5QrCode = new Html5Qrcode(readerId, {
-                formatsToSupport: SUPPORTED_FORMATS,
-                useBarCodeDetectorIfSupported: true,
-                verbose: false,
-            });
-        }
-        return html5QrCode;
     };
 
     const resetCandidate = () => {
@@ -190,92 +333,131 @@ export function createBarcodeScanner({
         torchBtnEl.classList.toggle('text-amber-300', isTorchOn);
     };
 
-    const configureCapabilities = async () => {
-        torchFeature = null;
+    const ensureOffscreenCanvas = () => {
+        if (!offscreenCanvas) {
+            offscreenCanvas = document.createElement('canvas');
+            offscreenCtx = offscreenCanvas.getContext('2d', { willReadFrequently: true });
+        }
+        return { canvas: offscreenCanvas, ctx: offscreenCtx };
+    };
+
+    const ensureNativeDetector = async () => {
+        if (nativeDetectorReady) return nativeDetector;
+        nativeDetectorReady = true;
+        nativeDetector = await createNativeBarcodeDetector();
+        return nativeDetector;
+    };
+
+    const configureTrackCapabilities = async (track) => {
+        supportsTorch = false;
         isTorchOn = false;
         if (torchBtnEl) torchBtnEl.classList.add('hidden');
 
-        if (!html5QrCode) return;
+        if (!track) return;
 
         try {
-            await html5QrCode.applyVideoConstraints({
+            await track.applyConstraints({
                 advanced: [{ focusMode: 'continuous' }],
             });
         } catch {
-            // Focus mode constraint not supported on all devices
+            // focusMode constraint not supported on all browsers/lenses
         }
 
         try {
-            const caps = html5QrCode.getRunningTrackCameraCapabilities?.();
-            if (caps?.torchFeature && caps.torchFeature().isSupported?.()) {
-                torchFeature = caps.torchFeature();
+            const caps = track.getCapabilities?.();
+            if (caps && caps.torch) {
+                supportsTorch = true;
                 if (torchBtnEl) {
                     torchBtnEl.classList.remove('hidden');
                     updateTorchButtonUI();
                 }
-                return;
-            }
-
-            const trackCaps = html5QrCode.getRunningTrackCapabilities?.();
-            if (trackCaps?.torch && torchBtnEl) {
-                torchFeature = {
-                    apply: (enabled) =>
-                        html5QrCode.applyVideoConstraints({
-                            advanced: [{ torch: enabled }],
-                        }),
-                };
-                torchBtnEl.classList.remove('hidden');
-                updateTorchButtonUI();
             }
         } catch {
-            // Torch not supported
+            // getCapabilities not supported
         }
     };
 
-    const populateCameras = async () => {
-        if (!cameraSelectEl || !cameraSelectWrapperEl) return null;
+    const populateCamerasAfterStart = async (activeTrack) => {
+        if (!cameraSelectEl || !cameraSelectWrapperEl || !navigator.mediaDevices?.enumerateDevices) {
+            return;
+        }
 
         try {
-            const cameras = await Html5Qrcode.getCameras();
-            if (!Array.isArray(cameras) || cameras.length === 0) {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const cameras = devices.filter((d) => d.kind === 'videoinput');
+
+            if (cameras.length <= 1) {
                 cameraSelectWrapperEl.classList.add('hidden');
-                return null;
+                return;
             }
 
+            const currentDeviceId = activeTrack?.getSettings?.()?.deviceId || '';
             cameraSelectEl.innerHTML = '';
             cameras.forEach((cam, idx) => {
                 const option = document.createElement('option');
-                option.value = cam.id;
+                option.value = cam.deviceId;
                 option.textContent = cam.label || `${i18n.cameraLabel || 'Câmera'} ${idx + 1}`;
                 cameraSelectEl.appendChild(option);
             });
 
-            const preferredId =
-                activeCameraId && cameras.some((c) => c.id === activeCameraId)
-                    ? activeCameraId
-                    : selectPreferredBackCamera(cameras);
-
-            if (preferredId) {
-                cameraSelectEl.value = preferredId;
+            if (currentDeviceId && cameras.some((c) => c.deviceId === currentDeviceId)) {
+                cameraSelectEl.value = currentDeviceId;
             }
 
-            cameraSelectWrapperEl.classList.toggle('hidden', cameras.length <= 1);
-            return preferredId;
+            cameraSelectWrapperEl.classList.remove('hidden');
         } catch {
             cameraSelectWrapperEl.classList.add('hidden');
-            return null;
         }
     };
 
-    const handleDecoded = async (decodedText) => {
-        if (isProcessingScan) return;
+    const decodeCanvas = async (canvas, ctx, { allowFullScan = true, maxNumberOfSymbols = 3 } = {}) => {
+        const detector = await ensureNativeDetector();
 
-        const normalized = normalizeIsbn(decodedText);
-        if (!normalized) return;
+        if (detector) {
+            try {
+                const barcodes = await detector.detect(canvas);
+                if (Array.isArray(barcodes) && barcodes.length > 0) {
+                    const texts = barcodes.map((b) => b.rawValue).filter(Boolean);
+                    const picked = pickBestCandidate(texts);
+                    if (picked) return picked;
+                }
+            } catch {
+                // Fall back to zxing-wasm
+            }
+
+            if (!allowFullScan) {
+                return '';
+            }
+        }
+
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const results = await readBarcodes(imageData, {
+            formats: WASM_FORMATS,
+            eanAddOnSymbol: 'Ignore',
+            tryHarder: true,
+            tryRotate: true,
+            tryInvert: true,
+            tryDownscale: true,
+            maxNumberOfSymbols,
+        });
+
+        if (!Array.isArray(results) || results.length === 0) {
+            return '';
+        }
+
+        const validTexts = results
+            .filter((r) => r && r.isValid !== false && r.text)
+            .map((r) => r.text);
+
+        return pickBestCandidate(validTexts);
+    };
+
+    const handleDetected = async (normalized) => {
+        if (isProcessingScan) return;
 
         if (!isValidIsbn(normalized)) {
             const now = Date.now();
-            if (normalized === lastCandidate && now - lastCandidateAt <= 1500) {
+            if (normalized === lastCandidate && now - lastCandidateAt <= 2000) {
                 candidateCount += 1;
             } else {
                 lastCandidate = normalized;
@@ -298,38 +480,110 @@ export function createBarcodeScanner({
         }
         playFeedbackBeep();
 
-        await stop();
+        stop();
         if (typeof onDetected === 'function') {
             onDetected(normalized);
         }
         isProcessingScan = false;
     };
 
-    const stop = async () => {
-        isTorchOn = false;
-        torchFeature = null;
-        resetCandidate();
-        setScanningUI(false);
+    const captureFrameToCanvas = (useCentralBand) => {
+        if (!videoEl || videoEl.videoWidth <= 0 || videoEl.videoHeight <= 0) {
+            return null;
+        }
 
-        if (!html5QrCode) return;
+        const vw = videoEl.videoWidth;
+        const vh = videoEl.videoHeight;
+
+        const sx = 0;
+        const sy = useCentralBand ? Math.floor(vh * 0.2) : 0;
+        const sw = vw;
+        const sh = useCentralBand ? Math.max(1, Math.floor(vh * 0.6)) : vh;
+
+        const scale = sw > MAX_VIDEO_FRAME_DIM ? MAX_VIDEO_FRAME_DIM / sw : 1;
+        const dw = Math.max(1, Math.round(sw * scale));
+        const dh = Math.max(1, Math.round(sh * scale));
+
+        const { canvas, ctx } = ensureOffscreenCanvas();
+        if (!ctx) return null;
+
+        if (canvas.width !== dw) canvas.width = dw;
+        if (canvas.height !== dh) canvas.height = dh;
+
+        ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, dw, dh);
+        return { canvas, ctx };
+    };
+
+    const scheduleNextFrame = (sessionId) => {
+        if (!isScanning || sessionId !== scanSessionId) return;
+        scanTimer = setTimeout(() => runScanLoop(sessionId), SCAN_INTERVAL_MS);
+    };
+
+    const runScanLoop = async (sessionId) => {
+        if (!isScanning || sessionId !== scanSessionId || isProcessingScan) {
+            return;
+        }
 
         try {
-            const state = html5QrCode.getState?.();
-            if (
-                state === Html5QrcodeScannerState.SCANNING ||
-                state === Html5QrcodeScannerState.PAUSED
-            ) {
-                await html5QrCode.stop();
+            const useCentralBand = tickCount % 2 === 0;
+            const allowWasmFallback = tickCount % 2 === 1;
+            tickCount += 1;
+
+            const frame = captureFrameToCanvas(useCentralBand);
+            if (frame) {
+                const candidate = await decodeCanvas(frame.canvas, frame.ctx, {
+                    allowFullScan: allowWasmFallback,
+                    maxNumberOfSymbols: 3,
+                });
+
+                if (candidate && isScanning && sessionId === scanSessionId) {
+                    await handleDetected(candidate);
+                    return;
+                }
             }
-        } catch {
-            // Ignore stop errors if stream already ended
+        } catch (err) {
+            console.warn('Falha ao analisar frame de código de barras:', err);
         }
 
-        try {
-            html5QrCode.clear();
-        } catch {
-            // Ignore clear errors
+        scheduleNextFrame(sessionId);
+    };
+
+    const stop = () => {
+        scanSessionId += 1;
+        isScanning = false;
+        isTorchOn = false;
+        supportsTorch = false;
+        tickCount = 0;
+        resetCandidate();
+
+        if (scanTimer) {
+            clearTimeout(scanTimer);
+            scanTimer = null;
         }
+
+        if (mediaStream) {
+            mediaStream.getTracks().forEach((track) => {
+                try {
+                    track.stop();
+                } catch {
+                    // Ignore track stop errors
+                }
+            });
+            mediaStream = null;
+        }
+        videoTrack = null;
+
+        if (videoEl) {
+            try {
+                videoEl.pause();
+            } catch {
+                // Ignore pause errors
+            }
+            videoEl.srcObject = null;
+        }
+
+        setStatus('');
+        setScanningUI(false);
     };
 
     const start = async (explicitCameraId = null) => {
@@ -352,53 +606,64 @@ export function createBarcodeScanner({
             return;
         }
 
+        if (!videoEl) {
+            showError(i18n.cameraGenericError || 'Elemento de vídeo não encontrado.');
+            return;
+        }
+
         isStarting = true;
         isProcessingScan = false;
         resetCandidate();
 
         try {
-            await stop();
+            stop();
             setScanningUI(true);
+            setStatus(i18n.startingCamera || 'Iniciando câmera...');
 
-            const scanner = ensureInstance();
-            const cameraId = explicitCameraId || (await populateCameras());
-            activeCameraId = cameraId || null;
+            // Warm up WASM decoder in parallel with opening the camera
+            const wasmWarmup = Promise.resolve(prepareZXingModule({ fireImmediately: true })).catch((err) => {
+                console.warn('Falha ao pré-carregar zxing-wasm:', err);
+            });
 
-            const cameraSelector = cameraId
-                ? { deviceId: { exact: cameraId } }
-                : { facingMode: { ideal: 'environment' } };
+            const stream = await openCameraStream(explicitCameraId);
+            mediaStream = stream;
+            videoTrack = stream.getVideoTracks()[0] || null;
 
-            const config = {
-                fps: 15,
-                disableFlip: true,
-                aspectRatio: 16 / 9,
-                qrbox: (viewfinderWidth, viewfinderHeight) => ({
-                    width: Math.max(120, Math.min(Math.floor(viewfinderWidth * 0.85), 360)),
-                    height: Math.max(80, Math.min(Math.floor(viewfinderHeight * 0.42), 150)),
-                }),
-                videoConstraints: {
-                    ...cameraSelector,
-                    width: { ideal: 1280 },
-                    height: { ideal: 720 },
-                },
-            };
+            videoEl.muted = true;
+            videoEl.setAttribute('muted', '');
+            videoEl.setAttribute('playsinline', '');
+            videoEl.setAttribute('webkit-playsinline', '');
+            videoEl.playsInline = true;
+            videoEl.srcObject = stream;
 
-            await scanner.start(cameraSelector, config, handleDecoded, () => {});
-            await configureCapabilities();
+            await videoEl.play();
+            await waitForVideoReady(videoEl);
+            await wasmWarmup;
+
+            await configureTrackCapabilities(videoTrack);
+            await populateCamerasAfterStart(videoTrack);
+
+            isScanning = true;
+            tickCount = 0;
+            const currentSession = ++scanSessionId;
+            setStatus(i18n.scanningHint || 'Aponte para o código de barras (EAN-13 / ISBN).');
+            scheduleNextFrame(currentSession);
         } catch (err) {
             console.error('Erro ao iniciar scanner:', err);
+            stop();
             showError(translateCameraError(err));
-            await stop();
         } finally {
             isStarting = false;
         }
     };
 
     const toggleTorch = async () => {
-        if (!torchFeature) return;
+        if (!supportsTorch || !videoTrack) return;
         const nextState = !isTorchOn;
         try {
-            await torchFeature.apply(nextState);
+            await videoTrack.applyConstraints({
+                advanced: [{ torch: nextState }],
+            });
             isTorchOn = nextState;
             updateTorchButtonUI();
         } catch (err) {
@@ -409,15 +674,25 @@ export function createBarcodeScanner({
     const scanFile = async (file) => {
         if (!file) return;
         clearError();
-        await stop();
+        stop();
+
+        if (containerEl) containerEl.classList.add('hidden');
+        setStatus(i18n.analyzingPhoto || 'Analisando foto...');
 
         try {
-            const scanner = ensureInstance();
-            const decodedText = await scanner.scanFile(file, false);
-            const normalized = normalizeIsbn(decodedText);
+            const warmup = Promise.resolve(prepareZXingModule({ fireImmediately: true }));
+            const [{ canvas, ctx }] = await Promise.all([loadImageToCanvas(file, MAX_PHOTO_DIM), warmup]);
+
+            const normalized = await decodeCanvas(canvas, ctx, {
+                allowFullScan: true,
+                maxNumberOfSymbols: 5,
+            });
 
             if (!normalized) {
-                showError(i18n.fileScanFailed || 'Não foi possível identificar um código de barras válido nesta imagem.');
+                showError(
+                    i18n.fileScanFailed ||
+                        'Nenhum código de barras foi encontrado na foto. Tente aproximar e melhorar a iluminação.'
+                );
                 return;
             }
 
@@ -426,6 +701,7 @@ export function createBarcodeScanner({
             } catch {
                 // Ignore vibration errors
             }
+            playFeedbackBeep();
 
             if (typeof onDetected === 'function') {
                 onDetected(normalized);
@@ -437,11 +713,7 @@ export function createBarcodeScanner({
                     'Nenhum código de barras foi encontrado na foto. Tente aproximar e melhorar a iluminação.'
             );
         } finally {
-            try {
-                html5QrCode?.clear();
-            } catch {
-                // Ignore clear errors
-            }
+            setStatus('');
             if (fileInputEl) {
                 fileInputEl.value = '';
             }

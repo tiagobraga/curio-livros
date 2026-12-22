@@ -484,7 +484,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const scanner = createBarcodeScanner({
-        readerId: 'reader',
+        videoEl: document.getElementById('scanner-video'),
         containerEl: document.getElementById('reader-container'),
         startBtnEl: startBtn,
         stopBtnEl: stopBtn,
@@ -494,6 +494,7 @@ document.addEventListener('DOMContentLoaded', () => {
         fileInputEl: document.getElementById('barcode-file-input'),
         errorBoxEl: document.getElementById('scanner-error-box'),
         errorTextEl: document.getElementById('scanner-error-text'),
+        statusEl: document.getElementById('scanner-status-text'),
         i18n,
         onDetected: (code) => {
             lookupIsbn(code);
