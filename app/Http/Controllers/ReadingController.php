@@ -61,7 +61,7 @@ class ReadingController extends Controller
             'publication_year' => 'nullable|string|max:4',
             'pages' => 'nullable|integer|min:1|max:99999',
             'cover_url' => ['nullable', 'string', 'max:2048', $this->bookCatalogService->safeCoverUrlRule()],
-            'cover_file' => 'nullable|image|max:4096',
+            'cover_file' => 'nullable|image|max:12288',
             'description' => 'nullable|string',
             'subjects' => 'nullable|string',
             'status' => 'required|string|in:want_to_read,reading,read',

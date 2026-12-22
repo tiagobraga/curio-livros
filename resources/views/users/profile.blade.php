@@ -98,8 +98,16 @@
                         @else
                             <span class="w-12 h-12 rounded-full bg-primary/15 text-primary font-bold text-base flex items-center justify-center flex-shrink-0">{{ strtoupper(mb_substr($user->name, 0, 1)) }}</span>
                         @endif
-                        <x-ui.field :label="__('Foto de perfil (opcional)')" for="avatar_file" :hint="__('PNG ou JPG até 2 MB.')" :error="$errors->first('avatar_file')" class="flex-1">
-                            <input type="file" id="avatar_file" name="avatar_file" accept="image/*" class="block w-full text-xs text-ink-secondary file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer">
+                        <x-ui.field :label="__('Foto de perfil (opcional)')" for="avatar_file" :hint="__('Fotos grandes do celular são reduzidas automaticamente antes de enviar.')" :error="$errors->first('avatar_file')" class="flex-1">
+                            <input type="file" id="avatar_file" name="avatar_file" accept="image/*"
+                                data-image-compress
+                                data-max-dimension="800"
+                                data-max-bytes="819200"
+                                data-msg-optimizing="{{ __('Otimizando foto antes de enviar...') }}"
+                                data-msg-done="{{ __('Foto otimizada: :from → :to') }}"
+                                data-msg-ready="{{ __('Imagem pronta (:size)') }}"
+                                data-msg-error="{{ __('Não foi possível reduzir esta imagem automaticamente. Escolha uma foto JPG ou PNG menor.') }}"
+                                class="block w-full text-xs text-ink-secondary file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer">
                         </x-ui.field>
                     </div>
                 </div>

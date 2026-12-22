@@ -78,14 +78,22 @@
                             </svg>
                             Buscar Capa na Web
                         </button>
-                        <p class="text-[9px] text-slate-500 mt-1 text-center">Requer ISBN preenchido na lateral.</p>
+                        <p class="text-[11px] text-slate-500 mt-1 text-center">{{ __('Busca por ISBN ou título/autor na web.') }}</p>
                     </div>
 
                     <!-- Custom upload field -->
                     <div class="space-y-1.5">
                         <label for="cover_file" class="block text-xs uppercase font-bold text-slate-500">Subir Capa Personalizada</label>
                         <input type="file" id="cover_file" name="cover_file" accept="image/*"
+                            data-image-compress
+                            data-max-dimension="1200"
+                            data-max-bytes="1048576"
+                            data-msg-optimizing="{{ __('Otimizando foto antes de enviar...') }}"
+                            data-msg-done="{{ __('Foto otimizada: :from → :to') }}"
+                            data-msg-ready="{{ __('Imagem pronta (:size)') }}"
+                            data-msg-error="{{ __('Não foi possível reduzir esta imagem automaticamente. Escolha uma foto JPG ou PNG menor.') }}"
                             class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-white hover:file:bg-primary-hover file:cursor-pointer">
+                        <p class="text-[11px] text-slate-500">{{ __('Fotos grandes do celular são reduzidas automaticamente antes de enviar.') }}</p>
                     </div>
                 </div>
 
@@ -448,17 +456,25 @@
             }
         });
 
-        // Handle Web Cover lookup via ISBN API lookup
+        // Handle Web Cover lookup via ISBN or title/author lookup (forcing external refresh)
         btnFetchCover.addEventListener('click', function() {
-            const isbn = isbnInput.value.replace(/[^0-9]/g, '');
-            if (!isbn) {
-                alert('Por favor, informe o ISBN do livro para efetuar a busca da capa.');
+            const isbn = (isbnInput?.value || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+            const title = (document.getElementById('title')?.value || '').trim();
+            const author = (document.getElementById('author')?.value || '').trim();
+
+            if (!isbn && title.length < 2) {
+                alert('Por favor, informe o ISBN ou o título do livro para buscar a capa.');
                 return;
             }
 
+            const params = new URLSearchParams({ refresh_cover: '1', force_cover: '1' });
+            if (isbn) params.set('isbn', isbn);
+            if (title) params.set('title', title);
+            if (author) params.set('author', author);
+
             fetchLoader.classList.remove('hidden');
 
-            fetch(`/catalog/lookup?isbn=${isbn}`)
+            fetch(`/catalog/lookup?${params.toString()}`)
                 .then(response => {
                     if (!response.ok) {
                         throw new Error('Capa não encontrada ou falha na consulta.');
@@ -478,7 +494,7 @@
                             coverPreviewContainer.appendChild(previewImg);
                         }
                         previewImg.src = data.cover_url;
-                        
+
                         // Copy other empty fields to help catalogers
                         if (!document.getElementById('title').value && data.title) {
                             document.getElementById('title').value = data.title;
@@ -502,12 +518,12 @@
                             document.getElementById('subjects').value = data.subjects.join(', ');
                         }
                     } else {
-                        alert('Nenhuma imagem de capa foi localizada para este ISBN nas bases de dados externas.');
+                        alert('Nenhuma imagem de capa foi localizada nas bases de dados externas.');
                     }
                 })
                 .catch(err => {
                     fetchLoader.classList.add('hidden');
-                    alert(err.message || 'Erro ao consultar o ISBN.');
+                    alert(err.message || 'Erro ao buscar a capa.');
                 });
         });
 

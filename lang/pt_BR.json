@@ -1179,5 +1179,11 @@
     "quer ler": "quer ler",
     "registrou leitura": "registrou leitura",
     "resposta(s)": "resposta(s)",
-    "terminou de ler": "terminou de ler"
+    "terminou de ler": "terminou de ler",
+    "Fotos grandes do celular são reduzidas automaticamente antes de enviar.": "Fotos grandes do celular são reduzidas automaticamente antes de enviar.",
+    "Otimizando foto antes de enviar...": "Otimizando foto antes de enviar...",
+    "Foto otimizada: :from → :to": "Foto otimizada: :from → :to",
+    "Imagem pronta (:size)": "Imagem pronta (:size)",
+    "Não foi possível reduzir esta imagem automaticamente. Escolha uma foto JPG ou PNG menor.": "Não foi possível reduzir esta imagem automaticamente. Escolha uma foto JPG ou PNG menor.",
+    "Busca por ISBN ou título/autor na web.": "Busca por ISBN ou título/autor na web."
 }

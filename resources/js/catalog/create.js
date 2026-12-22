@@ -286,7 +286,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (el) el.value = '';
         });
         if (coverUrlInput) coverUrlInput.value = '';
-        if (coverFileInput) coverFileInput.value = '';
+        if (coverFileInput) {
+            coverFileInput.value = '';
+            coverFileInput.dispatchEvent(new Event('biblio:image-clear'));
+        }
         setCoverPreview('');
     };
 
@@ -529,6 +532,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const params = new URLSearchParams({ isbn: cleanIsbn });
         if (librarySelect?.value) {
             params.set('library_id', librarySelect.value);
+        }
+        if (!existingCopyOnly) {
+            params.set('refresh_cover', '1');
         }
 
         fetch(`${lookupUrl}?${params.toString()}`, {

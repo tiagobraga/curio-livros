@@ -191,8 +191,15 @@
 
             <div id="manual-duplicate-box" class="hidden p-3 rounded-2xl bg-surface-subtle border border-border-subtle"></div>
 
-            <x-ui.field :label="__('Enviar ou fotografar capa (opcional)')" for="cover_file" error="cover_file">
+            <x-ui.field :label="__('Enviar ou fotografar capa (opcional)')" for="cover_file" :hint="__('Fotos grandes do celular são reduzidas automaticamente antes de enviar.')" error="cover_file">
                 <input type="file" id="cover_file" name="cover_file" accept="image/*"
+                    data-image-compress
+                    data-max-dimension="1200"
+                    data-max-bytes="1048576"
+                    data-msg-optimizing="{{ __('Otimizando foto antes de enviar...') }}"
+                    data-msg-done="{{ __('Foto otimizada: :from → :to') }}"
+                    data-msg-ready="{{ __('Imagem pronta (:size)') }}"
+                    data-msg-error="{{ __('Não foi possível reduzir esta imagem automaticamente. Escolha uma foto JPG ou PNG menor.') }}"
                     class="block w-full text-xs text-ink-muted file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-white hover:file:bg-primary-hover cursor-pointer">
             </x-ui.field>
         </x-ui.card>

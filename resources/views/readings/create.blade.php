@@ -173,8 +173,15 @@
                     <x-ui.field :label="__('Assuntos / Gênero')" for="reading_subjects" class="sm:col-span-2" :hint="__('Separados por vírgula')" error="subjects">
                         <x-ui.input id="reading_subjects" name="subjects" type="text" value="{{ old('subjects') }}" />
                     </x-ui.field>
-                    <x-ui.field :label="__('Enviar foto da capa')" for="reading_cover_file" class="sm:col-span-2" error="cover_file">
+                    <x-ui.field :label="__('Enviar foto da capa')" for="reading_cover_file" class="sm:col-span-2" :hint="__('Fotos grandes do celular são reduzidas automaticamente antes de enviar.')" error="cover_file">
                         <input id="reading_cover_file" name="cover_file" type="file" accept="image/*"
+                            data-image-compress
+                            data-max-dimension="1200"
+                            data-max-bytes="1048576"
+                            data-msg-optimizing="{{ __('Otimizando foto antes de enviar...') }}"
+                            data-msg-done="{{ __('Foto otimizada: :from → :to') }}"
+                            data-msg-ready="{{ __('Imagem pronta (:size)') }}"
+                            data-msg-error="{{ __('Não foi possível reduzir esta imagem automaticamente. Escolha uma foto JPG ou PNG menor.') }}"
                             class="block w-full text-xs text-ink-muted file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-white hover:file:bg-primary-hover cursor-pointer">
                     </x-ui.field>
                     <x-ui.field :label="__('Sinopse')" for="reading_description" class="sm:col-span-2" error="description">

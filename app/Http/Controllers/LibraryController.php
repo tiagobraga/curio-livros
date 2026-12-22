@@ -55,7 +55,7 @@ class LibraryController extends Controller
             'library_type' => 'nullable|string|in:Pessoal,Pública,Universitária,Especializada,Outro',
             'color_scheme' => 'nullable|string|in:emerald,navy_blue,royal_burgundy,warm_amber,slate_dark,deep_violet',
             'custom_logo_url' => ['nullable', 'string', 'max:2048', $this->safeLogoUrlRule()],
-            'custom_logo_file' => 'nullable|image|max:2048',
+            'custom_logo_file' => 'nullable|image|max:8192',
             'subtitle' => 'nullable|string|max:255',
             'is_public_page' => 'nullable|boolean',
             'share_code' => [
@@ -84,13 +84,14 @@ class LibraryController extends Controller
         $logoUrl = $validated['custom_logo_url'] ?? null;
         if ($request->hasFile('custom_logo_file')) {
             $file = $request->file('custom_logo_file');
-            $extension = $file->extension() ?: 'png';
-            $fileName = 'logo_' . time() . '_' . uniqid() . '.' . $extension;
-            $targetDir = public_path('logos');
-            if (!file_exists($targetDir)) {
-                mkdir($targetDir, 0775, true);
-            }
-            $file->move($targetDir, $fileName);
+            $fileName = app(\App\Services\BookCatalogService::class)->optimizeAndSaveImage(
+                $file,
+                public_path('logos'),
+                'logo_',
+                1000,
+                85,
+                true
+            );
             $logoUrl = '/logos/' . $fileName;
         }
 
@@ -161,7 +162,7 @@ class LibraryController extends Controller
             'library_type' => 'nullable|string|in:Pessoal,Pública,Universitária,Especializada,Outro',
             'color_scheme' => 'nullable|string|in:emerald,navy_blue,royal_burgundy,warm_amber,slate_dark,deep_violet',
             'custom_logo_url' => ['nullable', 'string', 'max:2048', $this->safeLogoUrlRule()],
-            'custom_logo_file' => 'nullable|image|max:2048',
+            'custom_logo_file' => 'nullable|image|max:8192',
             'subtitle' => 'nullable|string|max:255',
             'is_public_page' => 'nullable|boolean',
             'share_code' => [
@@ -190,13 +191,14 @@ class LibraryController extends Controller
         $logoUrl = $validated['custom_logo_url'] ?? $library->custom_logo_url;
         if ($request->hasFile('custom_logo_file')) {
             $file = $request->file('custom_logo_file');
-            $extension = $file->extension() ?: 'png';
-            $fileName = 'logo_' . $library->id . '_' . time() . '.' . $extension;
-            $targetDir = public_path('logos');
-            if (!file_exists($targetDir)) {
-                mkdir($targetDir, 0775, true);
-            }
-            $file->move($targetDir, $fileName);
+            $fileName = app(\App\Services\BookCatalogService::class)->optimizeAndSaveImage(
+                $file,
+                public_path('logos'),
+                'logo_' . $library->id . '_',
+                1000,
+                85,
+                true
+            );
             $logoUrl = '/logos/' . $fileName;
         }
 

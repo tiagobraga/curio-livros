@@ -117,7 +117,16 @@
                     <div class="flex flex-col sm:flex-row items-center gap-4 bg-slate-950 p-4 rounded-2xl border border-slate-800">
                         <img src="{{ $library->custom_logo_url ?: '/images/bibliologo.jpg' }}" alt="{{ __('Logo da Biblioteca') }}" class="w-24 h-auto max-h-20 object-contain rounded-xl bg-white p-1 shadow">
                         <div class="space-y-2 w-full">
-                            <input type="file" name="custom_logo_file" accept="image/*" class="text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-white hover:file:bg-primary-hover cursor-pointer">
+                            <input type="file" name="custom_logo_file" accept="image/*"
+                                data-image-compress
+                                data-max-dimension="1000"
+                                data-max-bytes="1048576"
+                                data-preserve-transparency="1"
+                                data-msg-optimizing="{{ __('Otimizando foto antes de enviar...') }}"
+                                data-msg-done="{{ __('Foto otimizada: :from → :to') }}"
+                                data-msg-ready="{{ __('Imagem pronta (:size)') }}"
+                                data-msg-error="{{ __('Não foi possível reduzir esta imagem automaticamente. Escolha uma foto JPG ou PNG menor.') }}"
+                                class="text-xs text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-white hover:file:bg-primary-hover cursor-pointer">
                             <input type="url" name="custom_logo_url" value="{{ old('custom_logo_url', $library->custom_logo_url) }}" placeholder="{{ __('Ou cole a URL direta de uma imagem da logo...') }}"
                                 class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none">
                         </div>

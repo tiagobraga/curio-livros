@@ -99,7 +99,133 @@ class BookCatalogService
     }
 
     /**
-     * Handle optional cover file upload using validated MIME extension.
+     * Optimize (resize + EXIF orientation + re-encode when supported by GD) and save an uploaded image.
+     * Falls back safely to moving the original file when GD lacks support for the image MIME type.
+     */
+    public function optimizeAndSaveImage(
+        \Illuminate\Http\UploadedFile $file,
+        string $targetDir,
+        string $filePrefix = '',
+        int $maxDimension = 1200,
+        int $quality = 82,
+        bool $preserveTransparency = false
+    ): string {
+        if (!file_exists($targetDir)) {
+            mkdir($targetDir, 0775, true);
+        }
+
+        $extension = $file->extension() ?: 'jpg';
+        $baseName = $filePrefix . time() . '_' . uniqid();
+        $fallbackFileName = $baseName . '.' . $extension;
+        $realPath = $file->getRealPath();
+
+        if (!$realPath || !function_exists('getimagesize') || !function_exists('imagecreatetruecolor')) {
+            $file->move($targetDir, $fallbackFileName);
+            return $fallbackFileName;
+        }
+
+        $imageInfo = @getimagesize($realPath);
+        if (!$imageInfo || empty($imageInfo[0]) || empty($imageInfo[1]) || empty($imageInfo['mime'])) {
+            $file->move($targetDir, $fallbackFileName);
+            return $fallbackFileName;
+        }
+
+        $mime = strtolower((string) $imageInfo['mime']);
+        $srcImage = match ($mime) {
+            'image/jpeg', 'image/jpg' => function_exists('imagecreatefromjpeg') ? @imagecreatefromjpeg($realPath) : false,
+            'image/png' => function_exists('imagecreatefrompng') ? @imagecreatefrompng($realPath) : false,
+            'image/webp' => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($realPath) : false,
+            default => false,
+        };
+
+        if (!$srcImage) {
+            $file->move($targetDir, $fallbackFileName);
+            return $fallbackFileName;
+        }
+
+        // Apply EXIF orientation for JPEG photos when available
+        if (in_array($mime, ['image/jpeg', 'image/jpg'], true) && function_exists('exif_read_data') && function_exists('imagerotate')) {
+            $exif = @exif_read_data($realPath);
+            $orientation = (int) ($exif['Orientation'] ?? 1);
+            $rotated = match ($orientation) {
+                3 => @imagerotate($srcImage, 180, 0),
+                6 => @imagerotate($srcImage, -90, 0),
+                8 => @imagerotate($srcImage, 90, 0),
+                default => false,
+            };
+            if ($rotated) {
+                @imagedestroy($srcImage);
+                $srcImage = $rotated;
+            }
+        }
+
+        $srcWidth = imagesx($srcImage);
+        $srcHeight = imagesy($srcImage);
+        $maxSide = max($srcWidth, $srcHeight);
+
+        if ($maxSide > $maxDimension) {
+            $scale = $maxDimension / $maxSide;
+            $dstWidth = max(1, (int) round($srcWidth * $scale));
+            $dstHeight = max(1, (int) round($srcHeight * $scale));
+        } else {
+            $dstWidth = $srcWidth;
+            $dstHeight = $srcHeight;
+        }
+
+        $saveAsPng = $preserveTransparency && $mime === 'image/png' && function_exists('imagepng');
+        $saveAsJpeg = !$saveAsPng && function_exists('imagejpeg');
+        if (!$saveAsPng && !$saveAsJpeg) {
+            if ($mime === 'image/png' && function_exists('imagepng')) {
+                $saveAsPng = true;
+            } else {
+                @imagedestroy($srcImage);
+                $file->move($targetDir, $fallbackFileName);
+                return $fallbackFileName;
+            }
+        }
+
+        $dstImage = imagecreatetruecolor($dstWidth, $dstHeight);
+        if (!$dstImage) {
+            @imagedestroy($srcImage);
+            $file->move($targetDir, $fallbackFileName);
+            return $fallbackFileName;
+        }
+
+        if ($saveAsPng) {
+            imagealphablending($dstImage, false);
+            imagesavealpha($dstImage, true);
+            $transparent = imagecolorallocatealpha($dstImage, 0, 0, 0, 127);
+            imagefilledrectangle($dstImage, 0, 0, $dstWidth, $dstHeight, $transparent);
+        } else {
+            $white = imagecolorallocate($dstImage, 255, 255, 255);
+            imagefilledrectangle($dstImage, 0, 0, $dstWidth, $dstHeight, $white);
+        }
+
+        imagecopyresampled($dstImage, $srcImage, 0, 0, 0, 0, $dstWidth, $dstHeight, $srcWidth, $srcHeight);
+
+        $saved = false;
+        $outputFileName = $saveAsPng ? ($baseName . '.png') : ($baseName . '.jpg');
+        $outputPath = rtrim($targetDir, '/') . '/' . $outputFileName;
+
+        if ($saveAsPng) {
+            $saved = @imagepng($dstImage, $outputPath, 7);
+        } else {
+            $saved = @imagejpeg($dstImage, $outputPath, max(40, min(95, $quality)));
+        }
+
+        @imagedestroy($srcImage);
+        @imagedestroy($dstImage);
+
+        if (!$saved || !file_exists($outputPath)) {
+            $file->move($targetDir, $fallbackFileName);
+            return $fallbackFileName;
+        }
+
+        return $outputFileName;
+    }
+
+    /**
+     * Handle optional cover file upload using validated MIME extension and optimization.
      */
     public function handleCoverUpload(Request $request, ?string $fallbackUrl): ?string
     {
@@ -108,13 +234,7 @@ class BookCatalogService
         }
 
         $file = $request->file('cover_file');
-        $extension = $file->extension() ?: 'jpg';
-        $fileName = time() . '_' . uniqid() . '.' . $extension;
-        $targetDir = public_path('covers');
-        if (!file_exists($targetDir)) {
-            mkdir($targetDir, 0775, true);
-        }
-        $file->move($targetDir, $fileName);
+        $fileName = $this->optimizeAndSaveImage($file, public_path('covers'), '', 1200, 82, false);
 
         return '/covers/' . $fileName;
     }

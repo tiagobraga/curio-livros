@@ -292,7 +292,7 @@ class CatalogController extends Controller
             'publication_year' => 'nullable|string|max:4',
             'pages' => 'nullable|integer',
             'cover_url' => ['nullable', 'string', 'max:2048', $this->safeCoverUrlRule()],
-            'cover_file' => 'nullable|image|max:4096',
+            'cover_file' => 'nullable|image|max:12288',
             'description' => 'nullable|string',
             'subjects' => 'nullable|string', // Comma separated tags
             
@@ -823,9 +823,25 @@ class CatalogController extends Controller
      */
     public function lookup(Request $request)
     {
-        $isbn = $request->query('isbn');
+        $isbn = (string) $request->query('isbn', '');
+        $titleParam = trim((string) $request->query('title', ''));
+        $authorParam = trim((string) $request->query('author', ''));
+        $refreshCover = $request->boolean('refresh_cover');
+        $forceCover = $request->boolean('force_cover');
 
-        if (empty($isbn)) {
+        if ($isbn === '') {
+            if ($refreshCover && mb_strlen($titleParam) >= 2) {
+                $coverUrl = $this->isbnLookupService->findCoverUrl(null, $titleParam, $authorParam ?: null);
+                if (!$coverUrl) {
+                    return response()->json(['error' => 'Nenhuma capa encontrada para este título/autor.'], 404);
+                }
+
+                return response()->json([
+                    'cover_url' => $coverUrl,
+                    'source' => 'external',
+                ]);
+            }
+
             return response()->json(['error' => 'ISBN é obrigatório'], 400);
         }
 
@@ -863,6 +879,18 @@ class CatalogController extends Controller
                     }
                 }
 
+                $coverUrl = $metadata['cover_url'] ?? null;
+                if ($refreshCover && (empty($coverUrl) || $forceCover)) {
+                    $foundCover = $this->isbnLookupService->findCoverUrl(
+                        $centralItem->isbn ?: $cleanIsbn,
+                        $metadata['title'] ?? ($titleParam ?: $centralItem->title),
+                        $metadata['author'] ?? ($authorParam ?: null)
+                    );
+                    if (!empty($foundCover)) {
+                        $coverUrl = $foundCover;
+                    }
+                }
+
                 return response()->json([
                     'title' => $metadata['title'] ?? $centralItem->title,
                     'subtitle' => $metadata['subtitle'] ?? '',
@@ -871,7 +899,7 @@ class CatalogController extends Controller
                     'publication_year' => (string) ($metadata['publication_year'] ?? ''),
                     'pages' => $metadata['pages'] ?? null,
                     'isbn' => $centralItem->isbn ?: $cleanIsbn,
-                    'cover_url' => $metadata['cover_url'] ?? null,
+                    'cover_url' => $coverUrl,
                     'subjects' => $metadata['subjects'] ?? [],
                     'description' => $metadata['description'] ?? '',
                     'source' => 'internal',
@@ -885,7 +913,27 @@ class CatalogController extends Controller
         $data = $this->isbnLookupService->lookup($cleanIsbn);
 
         if (!$data) {
+            if ($refreshCover && mb_strlen($titleParam) >= 2) {
+                $coverUrl = $this->isbnLookupService->findCoverUrl($cleanIsbn, $titleParam, $authorParam ?: null);
+                if ($coverUrl) {
+                    return response()->json([
+                        'cover_url' => $coverUrl,
+                        'isbn' => $cleanIsbn,
+                        'source' => 'external',
+                        'existing_copy' => null,
+                    ]);
+                }
+            }
+
             return response()->json(['error' => 'Livro não localizado nas bases de dados internas ou externas'], 404);
+        }
+
+        if ($refreshCover && empty($data['cover_url']) && mb_strlen($titleParam) >= 2) {
+            $data['cover_url'] = $this->isbnLookupService->findCoverUrl(
+                $cleanIsbn,
+                $data['title'] ?? $titleParam,
+                $data['author'] ?? ($authorParam ?: null)
+            );
         }
 
         $data['source'] = 'external';
@@ -1053,7 +1101,7 @@ class CatalogController extends Controller
             'cover_url' => ['nullable', 'string', 'max:2048', $this->safeCoverUrlRule()],
             'description' => 'nullable|string',
             'subjects' => 'nullable|string',
-            'cover_file' => 'nullable|image|max:4096',
+            'cover_file' => 'nullable|image|max:12288',
 
             // Exemplares físicos existentes
             'copies' => 'nullable|array',

@@ -194,7 +194,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (isbnInput) isbnInput.value = cleanIsbn;
         if (isbnSearchInput) isbnSearchInput.value = cleanIsbn;
 
-        fetch(`${lookupUrl}?isbn=${encodeURIComponent(cleanIsbn)}`, {
+        fetch(`${lookupUrl}?isbn=${encodeURIComponent(cleanIsbn)}&refresh_cover=1`, {
             headers: { Accept: 'application/json' },
             signal: lookupAbortController.signal,
         })

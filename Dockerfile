@@ -5,6 +5,8 @@ RUN apt-get update && apt-get install -y \
     git \
     curl \
     libpng-dev \
+    libjpeg62-turbo-dev \
+    libwebp-dev \
     libonig-dev \
     libxml2-dev \
     libpq-dev \
@@ -17,7 +19,11 @@ RUN apt-get update && apt-get install -y \
 RUN apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Instala extensões do PHP
-RUN docker-php-ext-install pdo pdo_pgsql pgsql mbstring exif pcntl bcmath gd zip
+RUN docker-php-ext-configure gd --with-jpeg --with-webp \
+    && docker-php-ext-install pdo pdo_pgsql pgsql mbstring exif pcntl bcmath gd zip
+
+# Limites de upload de imagens e formulários
+RUN printf "upload_max_filesize = 12M\npost_max_size = 16M\n" > /usr/local/etc/php/conf.d/zz-uploads.ini
 
 # Hardening de segurança PHP (mitigação CVE-2026-109618, CVE-2026-109619 e CVE-2026-115560)
 RUN printf "; Hardening PHP2Shell e CVE-2026-115560\nsession.upload_progress.enabled = 0\nexpose_php = Off\n" > /usr/local/etc/php/conf.d/zz-security.ini

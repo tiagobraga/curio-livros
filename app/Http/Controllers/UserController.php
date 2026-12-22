@@ -583,7 +583,7 @@ class UserController extends Controller
             ],
             'reading_bio' => 'nullable|string|max:255',
             'profile_visibility' => 'nullable|string|in:public,followers,private',
-            'avatar_file' => 'nullable|image|max:2048',
+            'avatar_file' => 'nullable|image|max:8192',
             'request_library_ids' => 'nullable|array',
             'request_library_ids.*' => 'exists:libraries,id',
         ]);
@@ -607,13 +607,14 @@ class UserController extends Controller
         }
         if ($request->hasFile('avatar_file')) {
             $avatar = $request->file('avatar_file');
-            $ext = $avatar->extension() ?: 'jpg';
-            $fileName = time() . '_' . uniqid() . '.' . $ext;
-            $targetDir = public_path('avatars');
-            if (!file_exists($targetDir)) {
-                mkdir($targetDir, 0775, true);
-            }
-            $avatar->move($targetDir, $fileName);
+            $fileName = app(\App\Services\BookCatalogService::class)->optimizeAndSaveImage(
+                $avatar,
+                public_path('avatars'),
+                'avatar_',
+                800,
+                82,
+                false
+            );
             $user->avatar_url = '/avatars/' . $fileName;
         }
         $user->save();
