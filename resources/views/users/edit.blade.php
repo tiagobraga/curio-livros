@@ -7,21 +7,12 @@
     $isCurator = Auth::user()->role === 'curator';
 @endphp
 <div class="space-y-8">
-    <!-- Back Link -->
-    <div>
-        <a href="{{ route('users.index') }}" class="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-slate-200 transition duration-150">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
-            </svg>
-            {{ __('Voltar para a lista') }}
-        </a>
-    </div>
-
-    <!-- Header -->
-    <div>
-        <h1 class="text-3xl font-bold tracking-tight text-slate-100">{{ __('Editar Usuário:') }} {{ $user->name }}</h1>
-        <p class="text-sm text-slate-400 mt-1">{{ __('Atualize as informações de cadastro e perfil de permissões.') }}</p>
-    </div>
+    <x-ui.page-header
+        :title="__('Editar Usuário:') . ' ' . $user->name"
+        :subtitle="__('Atualize as informações de cadastro e perfil de permissões.')"
+        :back-url="route('users.index')"
+        :back-label="__('Voltar para a lista')"
+    />
 
     <!-- Form Container -->
     <div class="bg-slate-900/30 backdrop-blur border border-slate-800/80 rounded-3xl p-6 md:p-8 shadow-xl">
@@ -90,22 +81,18 @@
             </div>
 
             <!-- Buttons -->
-            <div class="flex items-center justify-between gap-4 pt-4 border-t border-slate-850">
+            <div class="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-4 border-t border-border-subtle">
                 <div>
                     @if(!$isCurator)
-                        <button type="button" onclick="openPasswordModal()" class="bg-slate-800 hover:bg-slate-750 text-slate-200 border border-slate-800 font-medium px-5 py-2.5 rounded-xl text-xs transition duration-150">
+                        <x-ui.button type="button" onclick="openPasswordModal()" variant="secondary" size="sm">
                             {{ __('Alterar Senha') }}
-                        </button>
+                        </x-ui.button>
                     @endif
                 </div>
-                <div class="flex items-center gap-4">
-                    <a href="{{ route('users.index') }}" class="bg-slate-900 hover:bg-slate-800 text-slate-400 border border-slate-800 font-medium px-6 py-2.5 rounded-xl text-xs transition duration-150">
-                        {{ $isCurator ? __('Voltar') : __('Cancelar') }}
-                    </a>
+                <div class="flex items-center justify-end gap-2.5">
+                    <x-ui.button variant="ghost" :href="route('users.index')">{{ $isCurator ? __('Voltar') : __('Cancelar') }}</x-ui.button>
                     @if(!$isCurator)
-                        <button type="submit" class="bg-primary hover:bg-primary-hover text-white font-medium px-8 py-2.5 rounded-xl text-xs transition duration-150 shadow-lg shadow-emerald-950/15">
-                            {{ __('Salvar Alterações') }}
-                        </button>
+                        <x-ui.button type="submit" variant="primary" size="md">{{ __('Salvar Alterações') }}</x-ui.button>
                     @endif
                 </div>
             </div>

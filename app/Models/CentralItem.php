@@ -62,4 +62,12 @@ class CentralItem extends Model
     {
         return $this->hasMany(BookReview::class);
     }
+
+    /**
+     * Get the reading statuses for this book.
+     */
+    public function readings()
+    {
+        return $this->hasMany(UserReading::class);
+    }
 }

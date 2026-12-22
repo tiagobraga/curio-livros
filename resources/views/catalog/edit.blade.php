@@ -8,29 +8,14 @@
 
 @section('content')
 <div class="space-y-8">
-    <!-- Back link -->
-    <div>
-        <a href="{{ route('catalog.show', $item->id) }}" class="inline-flex items-center gap-2 text-sm text-slate-500 hover:text-slate-400 transition duration-150">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
-            </svg>
-            Voltar para detalhes
-        </a>
-    </div>
-
-    <!-- Header -->
-    <div>
-        <h1 class="text-3xl font-bold tracking-tight text-slate-300">
-            {{ Auth::user()->isCurator() ? 'Editar Metadados' : 'Sugerir Alteração de Metadados' }}
-        </h1>
-        <p class="text-sm text-slate-500 mt-1">
-            @if(Auth::user()->isCurator())
-                As alterações feitas aqui serão publicadas diretamente no catálogo central.
-            @else
-                Sua sugestão de edição será enviada para a fila de moderação dos curadores.
-            @endif
-        </p>
-    </div>
+    <x-ui.page-header
+        :title="Auth::user()->isCurator() ? __('Editar Metadados') : __('Gerenciar Exemplar / Editar Dados')"
+        :subtitle="Auth::user()->isCurator()
+            ? __('As alterações feitas aqui serão publicadas diretamente no catálogo central.')
+            : __('Quantidade, estante, disponibilidade e campos da sua unidade são salvos imediatamente. Alterações em título, autor ou ISBN vão para revisão da curadoria.')"
+        :back-url="route('catalog.show', $item->id)"
+        :back-label="__('Voltar para detalhes')"
+    />
 
     <!-- Edit Form Grid -->
     <div class="bg-white border border-brand-border rounded-3xl p-6 md:p-8 shadow-xl">
@@ -383,9 +368,9 @@
             <div class="flex items-center justify-between gap-4 pt-6 border-t border-brand-border mt-8">
                 <div>
                     @if(Auth::user()->isCurator())
-                        <div id="delete-zone" class="flex items-center gap-3">
+                        <div id="delete-zone" class="flex items-center gap-3 flex-wrap">
                             <button type="button" id="btn-delete-step1" class="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-semibold px-4 py-2.5 rounded-xl text-xs transition duration-150">
-                                Excluir Livro
+                                {{ __('Excluir do Catálogo Central') }}
                             </button>
                             <div id="delete-confirmation-wrapper" class="hidden flex items-center gap-3">
                                 <label class="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
@@ -400,20 +385,35 @@
                                 </button>
                             </div>
                         </div>
+                    @elseif(!empty($removableCopies))
+                        <button type="button"
+                                onclick="openRemoveFromCatalogFromElement(this)"
+                                data-remove-action="{{ route('catalog.remove_from_library', $item->id) }}"
+                                data-remove-title="{{ $item->title }}"
+                                data-remove-copies="{{ json_encode($removableCopies) }}"
+                                data-remove-redirect-to="show"
+                                class="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-semibold px-4 py-2.5 rounded-xl text-xs transition duration-150 inline-flex items-center gap-1.5 cursor-pointer">
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" class="w-4 h-4">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.34 9m-4.72 0-.34-9m9.03-5.42a48.908 48.908 0 0 0-3.92-.4c-3.18-.18-6.36-.18-9.54 0-1.353.11-2.42 1.22-2.42 2.56L4.5 9v11.5a2.25 2.25 0 0 0 2.25 2.25h10.5a2.25 2.25 0 0 0 2.25-2.25V9a2.25 2.25 0 0 0-2.25-2.25m-1.405-1.405-1.497-1.497a2.25 2.25 0 0 0-3.18 0L9.435 4.5M21 12H3" />
+                            </svg>
+                            {{ __('Excluir do catálogo') }}
+                        </button>
                     @endif
                 </div>
-                <div class="flex items-center gap-4">
-                    <a href="{{ route('catalog.show', $item->id) }}" class="bg-white hover:bg-slate-950 text-slate-500 border border-brand-border font-semibold px-6 py-2.5 rounded-xl text-xs transition duration-150">
-                        Cancelar
-                    </a>
-                    <button type="submit" class="bg-primary hover:bg-primary-hover text-white font-semibold px-8 py-2.5 rounded-xl text-xs transition duration-150 shadow-md">
-                        {{ Auth::user()->isCurator() ? 'Salvar Edição' : 'Sugerir Alterações' }}
-                    </button>
+                <div class="flex items-center gap-2.5">
+                    <x-ui.button variant="ghost" :href="route('catalog.show', $item->id)">{{ __('Cancelar') }}</x-ui.button>
+                    <x-ui.button type="submit" variant="primary" size="md">
+                        {{ Auth::user()->isCurator() ? __('Salvar Edição') : __('Sugerir Alterações') }}
+                    </x-ui.button>
                 </div>
             </div>
         </form>
     </div>
 </div>
+
+@if(!Auth::user()->isCurator() && !empty($removableCopies))
+    @include('partials.remove-from-catalog-modal')
+@endif
 @endsection
 
 @section('scripts')

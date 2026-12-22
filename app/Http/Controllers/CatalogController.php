@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use App\Models\CentralItem;
 use App\Models\LocalCopy;
 use App\Models\Library;
+use App\Services\BookCatalogService;
 use App\Services\IsbnLookupService;
 use App\Services\CallNumberService;
 use App\Support\IsbnHelper;
@@ -16,10 +17,12 @@ use Illuminate\Support\Facades\DB;
 class CatalogController extends Controller
 {
     protected IsbnLookupService $isbnLookupService;
+    protected BookCatalogService $bookCatalogService;
 
-    public function __construct(IsbnLookupService $isbnLookupService)
+    public function __construct(IsbnLookupService $isbnLookupService, BookCatalogService $bookCatalogService)
     {
         $this->isbnLookupService = $isbnLookupService;
+        $this->bookCatalogService = $bookCatalogService;
     }
 
     /**
@@ -188,21 +191,61 @@ class CatalogController extends Controller
             }
         }
 
+        $removableLibraryIds = $user->getCatalogManagementLibraryIds();
+        $visibleLibraryIds = $user->isCurator()
+            ? []
+            : ($libraryFilter && in_array($libraryFilter, $libraries->pluck('id')->all())
+                ? [(int) $libraryFilter]
+                : $libraries->pluck('id')->map(fn ($id) => (int) $id)->all());
+
+        $query->with(['localCopies' => function ($q) use ($user, $libraryFilter, $visibleLibraryIds) {
+            if ($user->isCurator()) {
+                if ($libraryFilter) {
+                    $q->where('library_id', (int) $libraryFilter);
+                }
+            } elseif (!empty($visibleLibraryIds)) {
+                $q->whereIn('library_id', $visibleLibraryIds);
+            }
+            $q->with('library')->withCount(['loans as active_loans_count' => fn ($lq) => $lq->active()]);
+        }]);
+
         // Fetch paginated central items
         $items = $query->paginate(12)->withQueryString();
 
-        // Ensure every item on the current page has a share_code for instant sharing
+        // Ensure every item on the current page has a share_code, compute removable copies & availability
+        $removableCopiesByItem = [];
+        $availabilityByItem = [];
         foreach ($items as $item) {
             if (empty($item->share_code)) {
                 $item->share_code = CentralItem::generateUniqueShareCode();
                 $item->save();
             }
+
+            $copiesForItem = $item->localCopies;
+            $removableSubset = !empty($removableLibraryIds)
+                ? $copiesForItem->whereIn('library_id', $removableLibraryIds)
+                : collect();
+            $removableCopiesByItem[$item->id] = $this->formatRemovableCopies($removableSubset);
+
+            $totalQty = (int) $copiesForItem->sum('quantity');
+            $availableQty = (int) $copiesForItem
+                ->where('status', '!=', 'unavailable')
+                ->sum(fn ($c) => max(0, (int) $c->quantity - (int) ($c->active_loans_count ?? 0)));
+            $allUnavailable = $copiesForItem->isNotEmpty()
+                && $copiesForItem->every(fn ($c) => $c->status === 'unavailable');
+
+            $availabilityByItem[$item->id] = [
+                'total_qty' => $totalQty,
+                'available_qty' => $availableQty,
+                'all_unavailable' => $allUnavailable,
+            ];
         }
 
         return view('catalog.index', compact(
             'items', 'search', 'libraries', 'libraryFilter',
             'uniqueSubjects', 'authorFilter', 'subjectFilter',
-            'periodFilter', 'availableFilter', 'sort', 'direction', 'layout'
+            'periodFilter', 'availableFilter', 'sort', 'direction', 'layout',
+            'removableCopiesByItem', 'availabilityByItem'
         ));
     }
 
@@ -274,98 +317,12 @@ class CatalogController extends Controller
             }
         }
 
-        // Trata os assuntos/tags (separa por vírgula)
-        $subjectsArray = [];
-        if (!empty($validated['subjects'])) {
-            $subjectsArray = array_values(array_filter(array_map('trim', explode(',', $validated['subjects']))));
-        }
-
-        // Trata o upload opcional da capa já no cadastro
-        $coverUrl = $this->handleCoverUpload($request, $validated['cover_url'] ?? null);
-
-        // Normaliza ISBN (preservando 'X' no ISBN-10)
-        $cleanIsbn = IsbnHelper::normalize($validated['isbn'] ?? '');
-        $isbnVariants = IsbnHelper::variants($cleanIsbn);
-
-        // Modelo de catálogo coletivo: se o livro já existe centralizado (por ISBN ou equivalente 10/13), reutiliza o registro
-        $centralItem = null;
-        if (!empty($isbnVariants)) {
-            $centralItem = CentralItem::whereIn('isbn', $isbnVariants)->first();
-        }
-
-        $metadata = $this->buildBibframeMetadata([
-            'title' => $validated['title'],
-            'author' => $validated['author'] ?? '',
-            'publisher' => $validated['publisher'] ?? '',
-            'publication_year' => $validated['publication_year'] ?? '',
-            'pages' => $validated['pages'] ?? null,
-            'isbn' => $cleanIsbn ?: ($centralItem?->isbn ?? ''),
-            'cover_url' => $coverUrl,
-            'subjects' => $subjectsArray,
-            'description' => $validated['description'] ?? '',
-        ]);
-
-        $createdNewCentral = false;
-        $suggestedEditCreated = false;
-
-        if (!$centralItem) {
-            $createdNewCentral = true;
-            $centralItem = CentralItem::create([
-                'title' => $validated['title'],
-                'isbn' => $cleanIsbn ?: null,
-                'item_type' => 'book',
-                'metadata' => $metadata,
-            ]);
-        } else {
-            // Se a obra já existia na base interna e o gestor/atendente alterou metadados bibliográficos
-            $existingMeta = $centralItem->metadata ?? [];
-            $existingTitle = $centralItem->title;
-            $existingAuthor = $existingMeta['author'] ?? '';
-            $existingPublisher = $existingMeta['publisher'] ?? '';
-            $existingYear = (string) ($existingMeta['publication_year'] ?? '');
-            $existingPages = (string) ($existingMeta['pages'] ?? '');
-            $existingDescription = $existingMeta['description'] ?? '';
-            $existingCover = $existingMeta['cover_url'] ?? '';
-            $existingSubjects = is_array($existingMeta['subjects'] ?? null) ? implode(', ', $existingMeta['subjects']) : '';
-
-            $submittedTitle = $validated['title'];
-            $submittedAuthor = $validated['author'] ?? '';
-            $submittedPublisher = $validated['publisher'] ?? '';
-            $submittedYear = (string) ($validated['publication_year'] ?? '');
-            $submittedPages = (string) ($validated['pages'] ?? '');
-            $submittedDescription = $validated['description'] ?? '';
-            $submittedCover = $coverUrl ?? '';
-            $submittedSubjects = implode(', ', $subjectsArray);
-
-            $hasChanges = (
-                trim($submittedTitle) !== trim($existingTitle) ||
-                trim($submittedAuthor) !== trim($existingAuthor) ||
-                trim($submittedPublisher) !== trim($existingPublisher) ||
-                trim($submittedYear) !== trim($existingYear) ||
-                trim($submittedPages) !== trim($existingPages) ||
-                trim($submittedDescription) !== trim($existingDescription) ||
-                trim($submittedCover) !== trim($existingCover) ||
-                trim($submittedSubjects) !== trim($existingSubjects)
-            );
-
-            if ($hasChanges) {
-                if ($user->isCurator()) {
-                    $centralItem->update([
-                        'title' => $validated['title'],
-                        'isbn' => $cleanIsbn ?: null,
-                        'metadata' => $metadata,
-                    ]);
-                } else {
-                    \App\Models\SuggestedEdit::create([
-                        'central_item_id' => $centralItem->id,
-                        'user_id' => $user->id,
-                        'metadata' => $metadata,
-                        'status' => 'pending',
-                    ]);
-                    $suggestedEditCreated = true;
-                }
-            }
-        }
+        $subjectsArray = $this->bookCatalogService->parseSubjects($validated['subjects'] ?? null);
+        $coverUrl = $this->bookCatalogService->handleCoverUpload($request, $validated['cover_url'] ?? null);
+        $result = $this->bookCatalogService->findOrCreateCentralItem($validated, $coverUrl, $user, null, true);
+        $centralItem = $result['item'];
+        $createdNewCentral = $result['created'];
+        $suggestedEditCreated = $result['suggested_edit'];
 
         $customValues = $request->input('custom_fields_values', []);
         if (is_string($customValues)) {
@@ -405,7 +362,19 @@ class CatalogController extends Controller
             ->first();
 
         if ($localCopy) {
-            // Se já tem exemplar, apenas soma a quantidade
+            if (!$request->boolean('confirm_add_copy')) {
+                return redirect()->back()->withInput()->with('duplicate_copy_warning', [
+                    'title' => $centralItem->title,
+                    'library_name' => $targetLibrary?->name ?? __('sua biblioteca'),
+                    'quantity' => (int) $localCopy->quantity,
+                    'call_number' => $localCopy->call_number,
+                    'shelf_location' => $localCopy->shelf_location,
+                    'show_url' => route('catalog.show', $centralItem->id),
+                    'edit_url' => route('catalog.edit', $centralItem->id),
+                ]);
+            }
+
+            // Se já tem exemplar e o usuário confirmou explicitamente, soma a quantidade
             $localCopy->quantity += $validated['quantity'];
             if (!empty($customValues)) {
                 $localCopy->custom_fields_values = array_merge(
@@ -507,8 +476,9 @@ class CatalogController extends Controller
             'cover_url' => $metadata['cover_url'] ?? null
         ];
 
-        // Load reviews and stats
-        $reviews = \App\Models\BookReview::with(['user.libraries'])
+        // Load reviews and stats (with social likes & replies)
+        $reviews = \App\Models\BookReview::with(['user.libraries', 'likes', 'comments.user'])
+            ->withCount(['likes', 'comments'])
             ->where('central_item_id', $id)
             ->orderBy('created_at', 'desc')
             ->paginate(10);
@@ -547,6 +517,62 @@ class CatalogController extends Controller
         $shareText = ShareHelper::buildBookShareText($item->title, $dublinCore['creator'] ?? null);
         $shareLinks = ShareHelper::buildShareUrls($shortUrl, $shareText, $item->title);
 
+        $removableLibraryIds = $user ? $user->getCatalogManagementLibraryIds() : [];
+        $removableStaffCopies = !empty($removableLibraryIds)
+            ? LocalCopy::with('library')
+                ->withCount(['loans as active_loans_count' => fn ($q) => $q->active()])
+                ->where('central_item_id', $item->id)
+                ->whereIn('library_id', $removableLibraryIds)
+                ->get()
+            : collect();
+        $removableCopies = $this->formatRemovableCopies($removableStaffCopies);
+        $firstAvailableStaffCopy = $removableStaffCopies
+            ->first(fn ($c) => $c->status !== 'unavailable' && (int) $c->active_loans_count < (int) $c->quantity);
+
+        $userReading = $user
+            ? \App\Models\UserReading::where('user_id', $user->id)->where('central_item_id', $item->id)->first()
+            : null;
+
+        // Visible network readers who are reading / read / want to read this book
+        $viewerFollowingIds = $user ? $user->following()->pluck('users.id')->map(fn ($uid) => (int) $uid)->all() : [];
+        $networkReaders = \App\Models\UserReading::with('user')
+            ->where('central_item_id', $item->id)
+            ->when($user, fn ($q) => $q->where('user_id', '!=', $user->id))
+            ->orderByDesc('updated_at')
+            ->take(20)
+            ->get()
+            ->filter(function ($r) use ($user, $viewerFollowingIds) {
+                if (!$r->user || $r->user->isPlaceholderQuickReader()) {
+                    return false;
+                }
+                if ($r->user->profile_visibility === 'public') {
+                    return true;
+                }
+                return $user && $r->user->profile_visibility === 'followers' && in_array((int) $r->user_id, $viewerFollowingIds, true);
+            })
+            ->take(8)
+            ->values();
+
+        // Borrowable copies from other users' public libraries
+        $staffIdsForUser = $user ? $user->getStaffLibraryIds() : [];
+        $borrowablePublicCopies = $user
+            ? LocalCopy::with('library')
+                ->where('central_item_id', $item->id)
+                ->where('status', 'available')
+                ->whereHas('library', fn ($q) => $q->where('is_active', true)->where('is_public_page', true))
+                ->when(!empty($staffIdsForUser), fn ($q) => $q->whereNotIn('library_id', $staffIdsForUser))
+                ->get()
+            : collect();
+
+        $viewerPendingCopyIds = ($user && $borrowablePublicCopies->isNotEmpty())
+            ? $user->borrowRequestsSent()
+                ->where('status', 'pending')
+                ->whereIn('local_copy_id', $borrowablePublicCopies->pluck('id')->all())
+                ->pluck('local_copy_id')
+                ->map(fn ($cid) => (int) $cid)
+                ->all()
+            : [];
+
         $isShared = false;
         return view('catalog.show', compact(
             'item',
@@ -556,6 +582,7 @@ class CatalogController extends Controller
             'avgRating',
             'reviewsCount',
             'userReview',
+            'userReading',
             'loans',
             'shortUrl',
             'canonicalUrl',
@@ -566,7 +593,12 @@ class CatalogController extends Controller
             'isShared',
             'canReview',
             'itemLibraryIds',
-            'itemLibraries'
+            'itemLibraries',
+            'removableCopies',
+            'firstAvailableStaffCopy',
+            'networkReaders',
+            'borrowablePublicCopies',
+            'viewerPendingCopyIds'
         ));
     }
 
@@ -634,10 +666,29 @@ class CatalogController extends Controller
                 ? route('catalog.shared', ['code' => $item->share_code, 'lib' => $targetLibrary->share_code])
                 : $canonicalUrl;
 
-            $ownerReviewComment = $this->findOwnerReviewComment(
+            $ownerReview = $this->findOwnerReview(
                 $item,
                 $targetLibrary ? collect([$targetLibrary]) : $itemLibraries
             );
+            $ownerReviewComment = $ownerReview?->comment ? trim((string) $ownerReview->comment) : null;
+
+            $nextReturnDate = null;
+            if ($targetLibrary && $copies->isEmpty()) {
+                $borrowedCopyIds = LocalCopy::where('central_item_id', $item->id)
+                    ->where('library_id', $targetLibrary->id)
+                    ->where('status', 'borrowed')
+                    ->pluck('id');
+                if ($borrowedCopyIds->isNotEmpty()) {
+                    $earliestDue = \App\Models\Loan::whereIn('local_copy_id', $borrowedCopyIds)
+                        ->active()
+                        ->orderBy('due_date', 'asc')
+                        ->value('due_date');
+                    if ($earliestDue) {
+                        $nextReturnDate = \Carbon\Carbon::parse($earliestDue)->format('d/m/Y');
+                    }
+                }
+            }
+
             $ogImageMeta = ShareHelper::resolveOgImage(
                 !empty($dublinCore['cover_url']) ? $dublinCore['cover_url'] : $targetLibrary?->custom_logo_url
             );
@@ -665,7 +716,9 @@ class CatalogController extends Controller
                 'targetLibrary',
                 'canReview',
                 'itemLibraryIds',
-                'itemLibraries'
+                'itemLibraries',
+                'ownerReview',
+                'nextReturnDate'
             ));
         }
 
@@ -724,6 +777,16 @@ class CatalogController extends Controller
      */
     private function findOwnerReviewComment(CentralItem $item, $libraries): ?string
     {
+        $comment = $this->findOwnerReview($item, $libraries)?->comment;
+
+        return $comment ? trim((string) $comment) : null;
+    }
+
+    /**
+     * Find the latest review with a non-empty comment from an owner or manager of the given libraries.
+     */
+    private function findOwnerReview(CentralItem $item, $libraries): ?\App\Models\BookReview
+    {
         $libraryIds = $libraries->pluck('id')->all();
         if (empty($libraryIds)) {
             return null;
@@ -746,14 +809,13 @@ class CatalogController extends Controller
             return null;
         }
 
-        $comment = \App\Models\BookReview::where('central_item_id', $item->id)
+        return \App\Models\BookReview::with('user')
+            ->where('central_item_id', $item->id)
             ->whereIn('user_id', $staffIds)
             ->whereNotNull('comment')
             ->where('comment', '!=', '')
             ->orderByDesc('updated_at')
-            ->value('comment');
-
-        return $comment ? trim((string) $comment) : null;
+            ->first();
     }
 
     /**
@@ -794,6 +856,8 @@ class CatalogController extends Controller
                                 'call_number' => $existingCopy->call_number,
                                 'shelf_location' => $existingCopy->shelf_location,
                                 'status' => $existingCopy->status,
+                                'show_url' => route('catalog.show', $centralItem->id),
+                                'edit_url' => route('catalog.edit', $centralItem->id),
                             ];
                         }
                     }
@@ -827,6 +891,92 @@ class CatalogController extends Controller
         $data['source'] = 'external';
         $data['existing_copy'] = null;
         return response()->json($data);
+    }
+
+    /**
+     * Check possible duplicate books by title/author when registering manually without ISBN.
+     */
+    public function checkDuplicates(Request $request)
+    {
+        $user = Auth::user();
+        $title = trim((string) $request->query('title', ''));
+        $author = trim((string) $request->query('author', ''));
+        $libraryId = $request->query('library_id');
+
+        if (mb_strlen($title) < 3) {
+            return response()->json(['in_library' => [], 'in_collective' => []]);
+        }
+
+        $isPgsql = DB::getDriverName() === 'pgsql';
+        $query = CentralItem::query();
+        if ($isPgsql) {
+            $query->whereRaw('unaccent(title) ILIKE unaccent(?)', ["%{$title}%"]);
+            if ($author !== '' && mb_strlen($author) >= 3) {
+                $query->whereRaw("unaccent(COALESCE(metadata->>'author', '')) ILIKE unaccent(?)", ["%{$author}%"]);
+            }
+        } else {
+            $query->whereRaw('LOWER(title) LIKE ?', ['%' . mb_strtolower($title) . '%']);
+            if ($author !== '' && mb_strlen($author) >= 3) {
+                $query->whereRaw("LOWER(COALESCE(json_extract(metadata, '$.author'), '')) LIKE ?", ['%' . mb_strtolower($author) . '%']);
+            }
+        }
+
+        $matches = $query->orderBy('title')->limit(5)->get();
+
+        $canInspectLibrary = false;
+        $libraryIdInt = null;
+        if ($libraryId && is_numeric($libraryId)) {
+            $libraryIdInt = (int) $libraryId;
+            $canInspectLibrary = $user->isCurator() || in_array($libraryIdInt, $user->getStaffLibraryIds());
+        }
+
+        $copiesByItem = ($canInspectLibrary && $matches->isNotEmpty())
+            ? LocalCopy::whereIn('central_item_id', $matches->pluck('id')->all())
+                ->where('library_id', $libraryIdInt)
+                ->get()
+                ->keyBy('central_item_id')
+            : collect();
+
+        $inLibrary = [];
+        $inCollective = [];
+
+        foreach ($matches as $item) {
+            $meta = $item->metadata ?? [];
+            $copy = $copiesByItem->get($item->id);
+            $payload = [
+                'id' => $item->id,
+                'title' => $meta['title'] ?? $item->title,
+                'author' => $meta['author'] ?? '',
+                'publisher' => $meta['publisher'] ?? '',
+                'publication_year' => (string) ($meta['publication_year'] ?? ''),
+                'pages' => $meta['pages'] ?? null,
+                'isbn' => $item->isbn ?: ($meta['isbn'] ?? ''),
+                'cover_url' => $meta['cover_url'] ?? null,
+                'subjects' => $meta['subjects'] ?? [],
+                'description' => $meta['description'] ?? '',
+                'show_url' => route('catalog.show', $item->id),
+                'edit_url' => route('catalog.edit', $item->id),
+            ];
+
+            if ($copy) {
+                $payload['existing_copy'] = [
+                    'id' => $copy->id,
+                    'quantity' => (int) $copy->quantity,
+                    'call_number' => $copy->call_number,
+                    'shelf_location' => $copy->shelf_location,
+                    'show_url' => route('catalog.show', $item->id),
+                    'edit_url' => route('catalog.edit', $item->id),
+                ];
+                $inLibrary[] = $payload;
+            } else {
+                $inCollective[] = $payload;
+            }
+        }
+
+        return response()->json([
+            'in_library' => $inLibrary,
+            'in_collective' => $inCollective,
+        ]);
     }
 
     /**
@@ -877,7 +1027,9 @@ class CatalogController extends Controller
             $libraries = $user->getStaffLibraries();
         }
 
-        return view('catalog.edit', compact('item', 'fields', 'localCopies', 'libraries'));
+        $removableCopies = $this->formatRemovableCopies($localCopies);
+
+        return view('catalog.edit', compact('item', 'fields', 'localCopies', 'libraries', 'removableCopies'));
     }
 
     /**
@@ -1097,6 +1249,104 @@ class CatalogController extends Controller
     }
 
     /**
+     * Remove a catalog item only from a specific library's catalog (soft delete local copies).
+     * The central bibliographic item always remains in the collective database for other libraries and future additions.
+     */
+    public function removeFromLibrary(Request $request, $id)
+    {
+        $user = Auth::user();
+        $allowedLibraryIds = $user->getCatalogManagementLibraryIds();
+
+        if (empty($allowedLibraryIds)) {
+            abort(403, __('Acesso negado. Apenas gestores, atendentes, curadores ou administradores podem remover obras do catálogo da biblioteca.'));
+        }
+
+        $item = CentralItem::findOrFail($id);
+
+        $validated = $request->validate([
+            'library_id' => 'required|integer|exists:libraries,id',
+            'confirm_removal' => 'accepted',
+        ], [
+            'confirm_removal.accepted' => __('Confirme a exclusão marcando a caixa de confirmação.'),
+        ]);
+
+        $libraryId = (int) $validated['library_id'];
+        if (!in_array($libraryId, $allowedLibraryIds, true)) {
+            abort(403, __('Acesso negado. Você não tem permissão para remover obras desta biblioteca.'));
+        }
+
+        $copiesToRemove = LocalCopy::where('central_item_id', $item->id)
+            ->where('library_id', $libraryId)
+            ->get();
+
+        if ($copiesToRemove->isEmpty()) {
+            return redirect()->back()->with('error', __('Esta obra não possui exemplares cadastrados na biblioteca selecionada.'));
+        }
+
+        $copyIds = $copiesToRemove->pluck('id')->all();
+        $activeLoansCount = \App\Models\Loan::whereIn('local_copy_id', $copyIds)->active()->count();
+
+        if ($activeLoansCount > 0) {
+            return redirect()->back()->with(
+                'error',
+                __('Não é possível excluir esta obra do catálogo desta biblioteca enquanto houver :count empréstimo(s) ativo(s). Registre a devolução primeiro.', ['count' => $activeLoansCount])
+            );
+        }
+
+        $library = Library::find($libraryId);
+        $libraryName = $library ? $library->name : __('biblioteca selecionada');
+
+        LocalCopy::whereIn('id', $copyIds)->delete();
+
+        $successMessage = __('Obra excluída do catálogo de :library. O registro permanece na base coletiva para outras bibliotecas e cadastros futuros.', ['library' => $libraryName]);
+
+        if ($request->input('redirect_to') === 'index') {
+            $previousUrl = url()->previous();
+            $indexUrl = route('catalog.index');
+            if (is_string($previousUrl) && str_starts_with($previousUrl, $indexUrl)) {
+                return redirect()->to($previousUrl)->with('success', $successMessage);
+            }
+
+            return redirect()->route('catalog.index')->with('success', $successMessage);
+        }
+
+        $hasRemainingCopiesInManagedLibraries = LocalCopy::where('central_item_id', $item->id)
+            ->whereIn('library_id', $allowedLibraryIds)
+            ->exists();
+
+        if ($hasRemainingCopiesInManagedLibraries) {
+            return redirect()->route('catalog.show', $item->id)->with('success', $successMessage);
+        }
+
+        return redirect()->route('catalog.index')->with('success', $successMessage);
+    }
+
+    /**
+     * Group local copies by library for removal UI modals.
+     *
+     * @return array<int, array{library_id: int, library_name: string, total_quantity: int, copies_count: int}>
+     */
+    private function formatRemovableCopies($localCopies): array
+    {
+        return collect($localCopies)
+            ->filter(fn ($copy) => $copy && $copy->library)
+            ->groupBy('library_id')
+            ->map(function ($group, $libraryId) {
+                $first = $group->first();
+
+                return [
+                    'library_id' => (int) $libraryId,
+                    'library_name' => (string) $first->library->name,
+                    'total_quantity' => (int) $group->sum('quantity'),
+                    'copies_count' => (int) $group->count(),
+                ];
+            })
+            ->sortBy('library_name')
+            ->values()
+            ->all();
+    }
+
+    /**
      * Remove the specified catalog item from central storage (soft delete).
      */
     public function destroy($id)
@@ -1161,167 +1411,28 @@ class CatalogController extends Controller
         return redirect()->back()->with('success', 'Comentário apagado com sucesso!');
     }
 
-    /**
-     * Filter offensive terms from review comments and normalize empty strings to null.
-     */
     private function sanitizeReviewComment(?string $comment): ?string
     {
-        if ($comment === null) {
-            return null;
-        }
-
-        $trimmed = trim($comment);
-        if ($trimmed === '') {
-            return null;
-        }
-
-        $swearWords = [
-            'filho da puta', 'filho da p.', 'puta', 'caralho', 'porra',
-            'merda', 'foder', 'bosta', 'cuceta', 'cu', 'viado', 'cacete',
-        ];
-
-        foreach ($swearWords as $word) {
-            $pattern = '/\b' . preg_quote($word, '/') . '\b/ui';
-            $trimmed = preg_replace($pattern, '***', $trimmed);
-        }
-
-        return $trimmed;
+        return $this->bookCatalogService->sanitizeReviewComment($comment);
     }
 
-    /**
-     * Create, update, or restore (if previously soft-deleted) a user's review for a catalog item.
-     */
     private function upsertBookReview(\App\Models\User $user, int $centralItemId, int $rating, ?string $comment): \App\Models\BookReview
     {
-        $existing = \App\Models\BookReview::withTrashed()
-            ->where('user_id', $user->id)
-            ->where('central_item_id', $centralItemId)
-            ->first();
-
-        if ($existing) {
-            if ($existing->trashed()) {
-                $existing->restore();
-            }
-            $existing->update([
-                'rating' => $rating,
-                'comment' => $comment,
-            ]);
-            return $existing;
-        }
-
-        return \App\Models\BookReview::create([
-            'user_id' => $user->id,
-            'central_item_id' => $centralItemId,
-            'rating' => $rating,
-            'comment' => $comment,
-        ]);
+        return $this->bookCatalogService->upsertBookReview($user, $centralItemId, $rating, $comment);
     }
 
-    /**
-     * Build a consistent BIBFRAME JSON-LD metadata payload.
-     */
     private function buildBibframeMetadata(array $data): array
     {
-        $title = (string) ($data['title'] ?? '');
-        $author = (string) ($data['author'] ?? '');
-        $publisher = (string) ($data['publisher'] ?? '');
-        $publicationYear = (string) ($data['publication_year'] ?? '');
-        $pages = $data['pages'] ?? null;
-        $isbn = (string) ($data['isbn'] ?? '');
-        $coverUrl = $data['cover_url'] ?? null;
-        $subjects = is_array($data['subjects'] ?? null) ? array_values($data['subjects']) : [];
-        $description = (string) ($data['description'] ?? '');
-
-        return [
-            '@context' => [
-                'bf' => 'http://id.loc.gov/ontologies/bibframe/',
-                'schema' => 'http://schema.org/',
-            ],
-            '@type' => 'bf:Instance',
-            'title' => $title,
-            'author' => $author,
-            'publisher' => $publisher,
-            'publication_year' => $publicationYear,
-            'pages' => $pages,
-            'isbn' => $isbn,
-            'cover_url' => $coverUrl,
-            'subjects' => $subjects,
-            'description' => $description,
-            'bf:hasWork' => [
-                '@type' => 'bf:Work',
-                'bf:title' => [
-                    '@type' => 'bf:Title',
-                    'bf:mainTitle' => $title,
-                ],
-                'bf:contribution' => [
-                    '@type' => 'bf:Contribution',
-                    'bf:agent' => [
-                        '@type' => 'bf:Agent',
-                        'schema:name' => $author,
-                    ],
-                ],
-                'bf:language' => 'http://id.loc.gov/vocabulary/languages/por',
-                'bf:subject' => array_map(function ($subject) {
-                    return ['@type' => 'bf:Topic', 'schema:name' => $subject];
-                }, $subjects),
-            ],
-            'bf:provisionActivity' => [
-                '@type' => 'bf:ProvisionActivity',
-                'bf:agent' => ['@type' => 'bf:Agent', 'schema:name' => $publisher],
-                'bf:date' => $publicationYear,
-            ],
-            'bf:identifiedBy' => $isbn !== '' ? [
-                ['@type' => 'bf:Isbn', 'rdf:value' => $isbn],
-            ] : [],
-            'bf:extent' => [
-                '@type' => 'bf:Extent',
-                'rdf:value' => $pages ? $pages . ' p.' : '',
-            ],
-        ];
+        return $this->bookCatalogService->buildBibframeMetadata($data);
     }
 
-    /**
-     * Validate that a cover URL uses http(s) or a local /covers/ path.
-     */
     private function safeCoverUrlRule(): \Closure
     {
-        return function (string $attribute, mixed $value, \Closure $fail): void {
-            if ($value === null || $value === '') {
-                return;
-            }
-
-            if (!is_string($value)) {
-                $fail('A URL da capa deve ser um texto válido.');
-                return;
-            }
-
-            $trimmed = trim($value);
-            if (str_starts_with($trimmed, '/covers/') || preg_match('#^https?://#i', $trimmed)) {
-                return;
-            }
-
-            $fail('A URL da capa deve começar com https://, http:// ou /covers/.');
-        };
+        return $this->bookCatalogService->safeCoverUrlRule();
     }
 
-    /**
-     * Handle optional cover file upload using validated MIME extension.
-     */
     private function handleCoverUpload(Request $request, ?string $fallbackUrl): ?string
     {
-        if (!$request->hasFile('cover_file')) {
-            return $fallbackUrl ?: null;
-        }
-
-        $file = $request->file('cover_file');
-        $extension = $file->extension() ?: 'jpg';
-        $fileName = time() . '_' . uniqid() . '.' . $extension;
-        $targetDir = public_path('covers');
-        if (!file_exists($targetDir)) {
-            mkdir($targetDir, 0775, true);
-        }
-        $file->move($targetDir, $fileName);
-
-        return '/covers/' . $fileName;
+        return $this->bookCatalogService->handleCoverUpload($request, $fallbackUrl);
     }
 }

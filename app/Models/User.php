@@ -10,12 +10,126 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'phone', 'password', 'role', 'library_id'])]
+use Illuminate\Support\Str;
+
+#[Fillable(['name', 'username', 'email', 'phone', 'avatar_url', 'password', 'role', 'library_id', 'reading_share_code', 'is_public_readings', 'reading_bio', 'profile_visibility'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
+
+    protected static function booted(): void
+    {
+        static::creating(function (User $user) {
+            if (empty($user->username) && !$user->isPlaceholderQuickReader()) {
+                $user->username = static::generateUniqueUsername($user->name ?: 'leitor');
+            }
+        });
+    }
+
+    public static function generateUniqueUsername(string $name, ?int $ignoreUserId = null): string
+    {
+        $base = Str::of($name)
+            ->ascii()
+            ->lower()
+            ->replaceMatches('/[^a-z0-9]+/', '_')
+            ->trim('_')
+            ->value();
+
+        if (strlen($base) < 3) {
+            $base = 'leitor';
+        }
+        $base = substr($base, 0, 24);
+        $candidate = $base;
+        $counter = 1;
+
+        while (
+            \App\Support\ShareHelper::isReservedCode($candidate)
+            || static::whereRaw('LOWER(username) = ?', [strtolower($candidate)])
+                ->when($ignoreUserId, fn ($q) => $q->where('id', '!=', $ignoreUserId))
+                ->exists()
+        ) {
+            $suffix = '_' . $counter;
+            $candidate = substr($base, 0, 32 - strlen($suffix)) . $suffix;
+            $counter++;
+        }
+
+        return $candidate;
+    }
+
+    public function isPlaceholderQuickReader(): bool
+    {
+        return str_ends_with(strtolower((string) $this->email), '@local.biblio.invalid');
+    }
+
+    public function canBeViewedBy(?User $viewer): bool
+    {
+        if ($this->isPlaceholderQuickReader()) {
+            return false;
+        }
+        if ($viewer && (int) $viewer->id === (int) $this->id) {
+            return true;
+        }
+
+        $visibility = $this->profile_visibility ?: 'public';
+        if ($visibility === 'public') {
+            return true;
+        }
+        if ($visibility === 'followers') {
+            return $viewer ? $viewer->isFollowing($this) : false;
+        }
+
+        return false;
+    }
+
+    public function following()
+    {
+        return $this->belongsToMany(User::class, 'user_follows', 'follower_id', 'following_id')->withTimestamps();
+    }
+
+    public function followers()
+    {
+        return $this->belongsToMany(User::class, 'user_follows', 'following_id', 'follower_id')->withTimestamps();
+    }
+
+    public function isFollowing(User $other): bool
+    {
+        if ((int) $this->id === (int) $other->id) {
+            return false;
+        }
+
+        return $this->relationLoaded('following')
+            ? $this->following->contains('id', $other->id)
+            : $this->following()->where('users.id', $other->id)->exists();
+    }
+
+    public function notificationsInbox()
+    {
+        return $this->hasMany(UserNotification::class, 'user_id');
+    }
+
+    public function unreadNotificationsCount(): int
+    {
+        return $this->notificationsInbox()->whereNull('read_at')->count();
+    }
+
+    public function readingClubs()
+    {
+        return $this->belongsToMany(ReadingClub::class, 'reading_club_members')
+            ->withPivot('role')
+            ->withTimestamps();
+    }
+
+    public function borrowRequestsSent()
+    {
+        return $this->hasMany(BorrowRequest::class, 'requester_id');
+    }
+
+    public function apiTokens()
+    {
+        return $this->hasMany(PersonalApiToken::class);
+    }
 
     /**
      * Get the attributes that should be cast.
@@ -27,6 +141,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'is_public_readings' => 'boolean',
         ];
     }
 
@@ -300,21 +415,95 @@ class User extends Authenticatable
     }
 
     /**
+     * Get IDs of active libraries where this user can manage catalog entries (remove/add copies).
+     * Admins and curators get all active libraries; managers, owners, and attendants get their assigned active libraries.
+     */
+    public function getCatalogManagementLibraryIds(): array
+    {
+        if ($this->isAdmin() || $this->isCurator()) {
+            return Library::where('is_active', true)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        }
+
+        $staffIds = $this->getStaffLibraryIds();
+        $ownedIds = Library::where('owner_id', $this->id)
+            ->where('is_active', true)
+            ->pluck('id')
+            ->toArray();
+
+        return array_values(array_unique(array_map('intval', array_merge($staffIds, $ownedIds))));
+    }
+
+    /**
      * Check if the user can submit a public review/comment on the given catalog item.
-     * Readers can review any item; library owners/managers can review items registered in their libraries.
+     * Any authenticated user can review and share their readings.
      */
     public function canReviewItem(CentralItem $item): bool
     {
+        return true;
+    }
+
+    /**
+     * Get the user's reading statuses (want to read, reading, read).
+     */
+    public function readings()
+    {
+        return $this->hasMany(UserReading::class);
+    }
+
+    /**
+     * Generate a unique public share code for the user's reading shelf.
+     */
+    public static function generateUniqueReadingShareCode(): string
+    {
+        do {
+            $code = strtolower(\Illuminate\Support\Str::random(8));
+            $exists = \App\Support\ShareHelper::isReservedCode($code)
+                || static::whereRaw('LOWER(reading_share_code) = ?', [$code])->exists();
+        } while ($exists);
+
+        return $code;
+    }
+
+    /**
+     * Get the user's primary library (first managed/staff library, or first associated library).
+     */
+    public function primaryLibrary(): ?Library
+    {
+        if ($this->isCurator()) {
+            return null;
+        }
+
+        $staff = $this->getStaffLibraries();
+        if ($staff->isNotEmpty()) {
+            return $staff->first();
+        }
+
+        return $this->relationLoaded('libraries')
+            ? $this->libraries->first()
+            : $this->libraries()->first();
+    }
+
+    /**
+     * Determine whether the UI should prioritize personal/private library language and layout.
+     */
+    public function isPersonalLibraryMode(): bool
+    {
+        if ($this->isCurator()) {
+            return false;
+        }
+
         if ($this->isLibraryUser()) {
             return true;
         }
 
-        if ($this->isManager() || Library::where('owner_id', $this->id)->where('is_active', true)->exists()) {
-            $libraryIds = $this->getOwnedOrManagedLibraryIds();
-            return !empty($libraryIds) && $item->localCopies()->whereIn('library_id', $libraryIds)->exists();
+        $staffLibraries = $this->getStaffLibraries();
+        if ($staffLibraries->isEmpty()) {
+            return true;
         }
 
-        return false;
+        return $staffLibraries->every(
+            fn (Library $lib) => empty($lib->library_type) || $lib->library_type === 'Pessoal'
+        );
     }
 
     /**

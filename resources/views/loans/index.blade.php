@@ -1,235 +1,315 @@
 @extends('layouts.app')
 
-@section('title', __('Circulação & Empréstimos'))
+@php
+    $user = Auth::user();
+    $isPersonalMode = $user->isPersonalLibraryMode();
+    $waReceipt = session('last_loan_whatsapp');
+@endphp
+
+@section('title', __('Empréstimos'))
 
 @section('content')
-<div class="space-y-8">
-    <!-- Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-            <h1 class="text-3xl font-bold tracking-tight text-slate-100">{{ __('Circulação & Empréstimos') }}</h1>
-            <p class="text-sm text-slate-400 mt-1">{{ __('Gerencie a saída e retorno de livros das unidades físicas.') }}</p>
-        </div>
-        
-        <a href="{{ route('loans.create') }}" class="inline-flex items-center gap-2 bg-primary hover:bg-primary-hover text-white font-medium px-4 py-2.5 rounded-xl text-sm transition duration-150 shadow-lg shadow-emerald-950/15">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.75-7.75h-15" />
-            </svg>
-            {{ __('Novo Empréstimo') }}
-        </a>
-    </div>
-       <!-- METRICS GRID -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        <!-- Card 1: Total Books -->
-        <div class="bg-slate-900/40 backdrop-blur border border-slate-800/80 rounded-2xl p-6 flex items-center justify-between shadow-lg">
-            <div class="space-y-1">
-                <span class="block text-xs font-semibold uppercase tracking-wider text-slate-500">{{ __('Total de Livros (Exemplares)') }}</span>
-                <span class="block text-3xl font-bold text-slate-100">{{ $totalBooks }}</span>
-            </div>
-            <div class="p-3 bg-blue-500/10 text-blue-400 rounded-xl">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
-                </svg>
-            </div>
-        </div>
+<div class="space-y-5">
+    <x-ui.page-header
+        :title="$isPersonalMode ? __('Empréstimos') : __('Circulação & Empréstimos')"
+        :subtitle="$isPersonalMode ? __('Acompanhe com quem estão seus livros e envie lembretes amigáveis.') : __('Gerencie a saída, renovação e devolução de livros das unidades físicas.')"
+    >
+        <x-slot:actions>
+            <x-ui.button variant="primary" size="sm" :href="route('loans.create')">
+                + {{ __('Novo Empréstimo') }}
+            </x-ui.button>
+        </x-slot:actions>
+    </x-ui.page-header>
 
-        <!-- Card 2: Active Loans -->
-        <div class="bg-slate-900/40 backdrop-blur border border-slate-800/80 rounded-2xl p-6 flex items-center justify-between shadow-lg">
-            <div class="space-y-1">
-                <span class="block text-xs font-semibold uppercase tracking-wider text-slate-500">{{ __('Empréstimos Ativos') }}</span>
-                <span class="block text-3xl font-bold text-slate-100">{{ $activeLoansCount }}</span>
+    @if($waReceipt)
+        <x-ui.alert type="success">
+            <div class="flex flex-wrap items-center justify-between gap-2.5">
+                <span>{{ __('Deseja enviar o comprovante para :name pelo WhatsApp?', ['name' => $waReceipt['reader_name']]) }}</span>
+                <x-ui.button variant="whatsapp" size="xs" :href="$waReceipt['whatsapp_url']" target="_blank" rel="noopener noreferrer">
+                    {{ __('Enviar no WhatsApp') }}
+                </x-ui.button>
             </div>
-            <div class="p-3 bg-indigo-500/10 text-indigo-400 rounded-xl">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0-4.5 4.5M21 7.5H7.5" />
-                </svg>
-            </div>
-        </div>
+        </x-ui.alert>
+    @endif
 
-        <!-- Card 3: Late Loans -->
-        <div class="bg-slate-900/40 backdrop-blur border border-slate-800/80 rounded-2xl p-6 flex items-center justify-between shadow-lg {{ $lateLoansCount > 0 ? 'border-red-900/50 bg-red-950/5' : '' }}">
-            <div class="space-y-1">
-                <span class="block text-xs font-semibold uppercase tracking-wider text-slate-500">{{ __('Atrasados') }}</span>
-                <span class="block text-3xl font-bold {{ $lateLoansCount > 0 ? 'text-red-400' : 'text-slate-100' }}">{{ $lateLoansCount }}</span>
-            </div>
-            <div class="p-3 {{ $lateLoansCount > 0 ? 'bg-red-500/15 text-red-400' : 'bg-slate-800 text-slate-400' }} rounded-xl">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
-                </svg>
-            </div>
-        </div>
-
-        <!-- Card 4: Recent Loans -->
-        <div class="bg-slate-900/40 backdrop-blur border border-slate-800/80 rounded-2xl p-6 flex items-center justify-between shadow-lg">
-            <div class="space-y-1">
-                <span class="block text-xs font-semibold uppercase tracking-wider text-slate-500">{{ __('Últimos 30 Dias') }}</span>
-                <span class="block text-3xl font-bold text-slate-100">{{ $recentLoansCount }}</span>
-            </div>
-            <div class="p-3 bg-amber-500/10 text-amber-400 rounded-xl">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5m-9-6h.008v.008H12v-.008ZM12 15h.008v.008H12V15Zm0 2.25h.008v.008H12v-.008ZM9.75 15h.008v.008H9.75V15Zm0 2.25h.008v.008H9.75v-.008ZM7.5 15h.008v.008H7.5V15Zm0 2.25h.008v.008H7.5v-.008Zm6.75-4.5h.008v.008h-.008v-.008Zm0 2.25h.008v.008h-.008V15Zm0 2.25h.008v.008h-.008v-.008Zm2.25-4.5h.008v.008H16.5v-.008Zm0 2.25h.008v.008H16.5V15Z" />
-                </svg>
-            </div>
-        </div>
+    <!-- Compact Metrics -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <x-ui.stat-card :label="__('Exemplares')" :value="$totalBooks" tone="primary" />
+        <x-ui.stat-card :label="__('Emprestados')" :value="$activeLoansCount" tone="info" />
+        <x-ui.stat-card :label="__('Atrasados')" :value="$lateLoansCount" :tone="$lateLoansCount > 0 ? 'danger' : 'neutral'" />
+        <x-ui.stat-card :label="__('Últimos 30 dias')" :value="$recentLoansCount" />
     </div>
 
-    <!-- Filters -->
-    <div class="bg-slate-900/30 backdrop-blur border border-slate-800/80 rounded-3xl p-6 shadow-xl">
-        <form action="{{ route('loans.index') }}" method="GET" class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+    <!-- Search & Barcode Return Scanner -->
+    <x-ui.card padding="sm" class="space-y-3">
+        <form action="{{ route('loans.index') }}" method="GET" class="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
             @if($statusFilter)
                 <input type="hidden" name="status" value="{{ $statusFilter }}">
             @endif
-
-            <!-- Library Filter -->
-            <div class="space-y-1.5">
-                <label for="library_id" class="block text-xs font-bold text-slate-400 uppercase tracking-wider">{{ __('Biblioteca / Unidade') }}</label>
-                <select id="library_id" name="library_id" 
-                    class="w-full bg-slate-950 border border-slate-800/80 rounded-xl px-4 py-2.5 text-xs text-slate-100 focus:outline-none focus:border-blue-500 transition duration-150 cursor-pointer">
-                    <option value="">{{ __('Todas as Unidades') }}</option>
+            @if($libraries->count() > 1 || $user->isCurator())
+                <x-ui.select id="library_id" name="library_id" class="sm:w-52">
+                    <option value="">{{ __('Todas as unidades') }}</option>
                     @foreach($libraries as $lib)
-                        <option value="{{ $lib->id }}" {{ $libraryFilter == $lib->id ? 'selected' : '' }}>
-                            {{ $lib->name }}
-                        </option>
+                        <option value="{{ $lib->id }}" {{ $libraryFilter == $lib->id ? 'selected' : '' }}>{{ $lib->name }}</option>
                     @endforeach
-                </select>
+                </x-ui.select>
+            @endif
+            <div class="relative flex-1">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
+                </svg>
+                <x-ui.input type="text" id="search" name="search" value="{{ $search }}"
+                    :placeholder="__('Buscar livro, amigo ou ISBN...')" class="pl-10" />
             </div>
-
-            <!-- Search Field -->
-            <div class="space-y-1.5">
-                <label for="search" class="block text-xs font-bold text-slate-400 uppercase tracking-wider">{{ __('Buscar Livro ou Leitor') }}</label>
-                <div class="relative">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="absolute left-3 top-3 w-4 h-4 text-slate-500">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
-                    </svg>
-                    <input type="text" id="search" name="search" value="{{ $search }}"
-                        placeholder="{{ __('Nome, ISBN, E-mail...') }}" 
-                        class="w-full bg-slate-950 border border-slate-800/80 rounded-xl pl-9 pr-4 py-2.5 text-xs text-slate-100 placeholder-slate-550 focus:outline-none focus:border-blue-500 transition duration-200">
-                </div>
-            </div>
-
-            <!-- Filter Buttons -->
             <div class="flex gap-2">
-                <button type="submit" class="bg-primary hover:bg-primary-hover text-white font-medium px-5 py-2.5 rounded-xl text-xs transition duration-150 flex-1 shadow-lg">
-                    {{ __('Filtrar') }}
-                </button>
+                <x-ui.button type="button" id="loan-scan-btn" variant="secondary" size="md">{{ __('ISBN') }}</x-ui.button>
+                <x-ui.button type="button" id="loan-stop-scan-btn" variant="danger-outline" size="md" class="hidden">{{ __('Parar') }}</x-ui.button>
+                <x-ui.button type="submit" variant="primary" size="md" class="flex-1 sm:flex-initial">{{ __('Filtrar') }}</x-ui.button>
                 @if($libraryFilter || $search)
-                    <a href="{{ route('loans.index', ['status' => $statusFilter]) }}" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium px-4 py-2.5 rounded-xl text-xs transition duration-150 flex items-center justify-center">
-                        {{ __('Limpar') }}
-                    </a>
+                    <x-ui.button variant="ghost" size="md" :href="route('loans.index', ['status' => $statusFilter])">{{ __('Limpar') }}</x-ui.button>
                 @endif
             </div>
         </form>
-    </div>
 
-    <!-- Status Filters (Tabs-like style) -->
-    <div class="flex flex-wrap gap-1.5 p-1 bg-slate-900/60 backdrop-blur rounded-xl border border-slate-800/80 w-fit">
-        <a href="{{ route('loans.index', ['status' => 'active', 'search' => $search, 'library_id' => $libraryFilter]) }}" 
-            class="px-4 py-1.5 rounded-lg text-xs font-semibold transition duration-150 {{ $statusFilter === 'active' ? 'bg-primary text-white shadow-md' : 'text-slate-400 hover:text-slate-200' }}">
-            {{ __('Emprestados') }}
-        </a>
-        <a href="{{ route('loans.index', ['status' => 'late', 'search' => $search, 'library_id' => $libraryFilter]) }}" 
-            class="px-4 py-1.5 rounded-lg text-xs font-semibold transition duration-150 {{ $statusFilter === 'late' ? 'bg-primary text-white shadow-md' : 'text-slate-400 hover:text-slate-200' }}">
-            {{ __('Atrasados') }}
-        </a>
-        <a href="{{ route('loans.index', ['status' => 'returned', 'search' => $search, 'library_id' => $libraryFilter]) }}" 
-            class="px-4 py-1.5 rounded-lg text-xs font-semibold transition duration-150 {{ $statusFilter === 'returned' ? 'bg-primary text-white shadow-md' : 'text-slate-400 hover:text-slate-200' }}">
-            {{ __('Devolvidos') }}
-        </a>
-        <a href="{{ route('loans.index', ['status' => 'all', 'search' => $search, 'library_id' => $libraryFilter]) }}" 
-            class="px-4 py-1.5 rounded-lg text-xs font-semibold transition duration-150 {{ ($statusFilter === 'all' || !$statusFilter) ? 'bg-primary text-white shadow-md' : 'text-slate-400 hover:text-slate-200' }}">
-            {{ __('Todos') }}
-        </a>
-    </div>
-
-    <!-- Table -->
-    <div class="bg-slate-900/30 backdrop-blur border border-slate-800/80 rounded-3xl p-6 shadow-xl">
-        @if($loans->isEmpty())
-            <div class="text-center py-16">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" class="w-16 h-16 text-slate-700 mx-auto mb-4">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0-4.5 4.5M21 7.5H7.5" />
-                </svg>
-                <h3 class="text-lg font-semibold text-slate-300">{{ __('Nenhum empréstimo registrado') }}</h3>
-                <p class="text-sm text-slate-500 mt-1">{{ __('Nenhum registro corresponde aos filtros selecionados.') }}</p>
+        <div id="loan-scanner-error-box" class="hidden rounded-xl p-2.5 text-xs bg-red-50 border border-red-200 text-red-800">
+            <span id="loan-scanner-error-text"></span>
+        </div>
+        <div id="loan-scanner-container" class="hidden overflow-hidden rounded-2xl border border-border-subtle bg-black max-w-md">
+            <video id="loan-scanner-video" class="w-full max-h-56 object-cover block" playsinline webkit-playsinline muted autoplay></video>
+            <div class="p-2 bg-surface flex items-center justify-between gap-2 text-xs text-ink-secondary">
+                <span id="loan-scanner-status-text"></span>
+                <div id="loan-camera-select-wrapper" class="hidden">
+                    <select id="loan-camera-select" class="bg-surface-subtle border border-border-subtle rounded px-2 py-0.5 text-xs"></select>
+                </div>
+                <button type="button" id="loan-torch-btn" class="hidden px-2 py-0.5 rounded border border-border-subtle text-xs cursor-pointer">{{ __('Lanterna') }}</button>
             </div>
-        @else
+        </div>
+    </x-ui.card>
+
+    <!-- Status Filter Pills -->
+    <x-ui.filter-pills>
+        @foreach([
+            'active' => __('Emprestados'),
+            'late' => __('Atrasados'),
+            'returned' => __('Devolvidos'),
+            'all' => __('Todos'),
+        ] as $stKey => $stLabel)
+            <a href="{{ route('loans.index', ['status' => $stKey, 'search' => $search, 'library_id' => $libraryFilter]) }}"
+               class="px-4 py-2 rounded-full text-xs font-semibold border whitespace-nowrap transition {{ ($statusFilter === $stKey || ($stKey === 'all' && !$statusFilter)) ? 'bg-primary text-white border-primary' : 'bg-surface text-ink-secondary border-border-subtle hover:border-border-strong' }}">
+                {{ $stLabel }}
+            </a>
+        @endforeach
+    </x-ui.filter-pills>
+
+    @if($loans->isEmpty())
+        <x-ui.empty-state
+            :title="__('Nenhum empréstimo registrado')"
+            :description="__('Nenhum registro corresponde aos filtros selecionados.')"
+        >
+            <x-slot:actions>
+                <x-ui.button variant="primary" size="sm" :href="route('loans.create')">
+                    + {{ __('Registrar empréstimo') }}
+                </x-ui.button>
+            </x-slot:actions>
+        </x-ui.empty-state>
+    @else
+        <!-- Mobile Cards (< md) -->
+        <div class="space-y-3 md:hidden">
+            @foreach($loans as $loan)
+                @php
+                    $isOverdue = $loan->isOverdue();
+                    $isDueToday = $loan->isDueToday();
+                    $phoneDigits = preg_replace('/\D+/', '', (string) ($loan->user?->phone ?? '')) ?? '';
+                    if (strlen($phoneDigits) === 10 || strlen($phoneDigits) === 11) {
+                        $phoneDigits = '55' . $phoneDigits;
+                    }
+                    $waMsg = $isOverdue
+                        ? "Olá, {$loan->user->name}! Passando para lembrar com carinho do livro \"{$loan->localCopy->centralItem->title}\" ({$loan->localCopy->library->name}), com data combinada em {$loan->due_date->format('d/m/Y')}. Quando puder devolver ou se quiser renovar, é só avisar!"
+                        : "Olá, {$loan->user->name}! Lembrete amigável sobre o livro \"{$loan->localCopy->centralItem->title}\" ({$loan->localCopy->library->name}), previsto para devolução em {$loan->due_date->format('d/m/Y')}. Boa leitura!";
+                    $waUrl = $phoneDigits !== '' ? "https://wa.me/{$phoneDigits}?text=" . rawurlencode($waMsg) : null;
+                    $cover = $loan->localCopy->centralItem->metadata['cover_url'] ?? null;
+                @endphp
+                <x-ui.card padding="sm" class="space-y-3 {{ $isOverdue ? 'border-red-200 bg-red-50/30' : '' }}">
+                    <div class="flex gap-3 items-start">
+                        <x-ui.book-cover :src="$cover" :alt="$loan->localCopy->centralItem->title" size="xs" />
+                        <div class="min-w-0 flex-1 space-y-1">
+                            <div class="flex items-start justify-between gap-2">
+                                <a href="{{ route('catalog.show', $loan->localCopy->centralItem->id) }}" class="font-bold text-sm text-ink hover:text-primary line-clamp-2 leading-snug">
+                                    {{ $loan->localCopy->centralItem->title }}
+                                </a>
+                                @if($loan->return_date)
+                                    <x-ui.badge tone="success" size="xs">{{ __('Devolvido') }}</x-ui.badge>
+                                @elseif($isOverdue)
+                                    <x-ui.badge tone="danger" size="xs">{{ __('Atrasado') }}</x-ui.badge>
+                                @elseif($isDueToday)
+                                    <x-ui.badge tone="warning" size="xs">{{ __('Vence hoje') }}</x-ui.badge>
+                                @else
+                                    <x-ui.badge tone="info" size="xs">{{ __('Emprestado') }}</x-ui.badge>
+                                @endif
+                            </div>
+                            <p class="text-xs font-semibold text-ink-secondary truncate">{{ $loan->user->name }}</p>
+                            <p class="text-[11px] text-ink-muted">
+                                {{ __('Prazo:') }} <strong class="{{ $isOverdue ? 'text-red-600' : 'text-ink-secondary' }}">{{ $loan->due_date->format('d/m/Y') }}</strong>
+                                @if($loan->renewals_count > 0)
+                                    · {{ $loan->renewals_count }}x {{ __('renov.') }}
+                                @endif
+                                @if($loan->return_date)
+                                    · {{ __('Devolvido em') }} {{ $loan->return_date->format('d/m/Y') }}
+                                @endif
+                            </p>
+                            @if($loan->notes)
+                                <p class="text-[11px] text-ink-muted italic">{{ $loan->notes }}</p>
+                            @endif
+                        </div>
+                    </div>
+
+                    @if(!$loan->return_date)
+                        <div class="flex flex-wrap gap-2 pt-2 border-t border-border-subtle/70">
+                            <form action="{{ route('loans.return', $loan->id) }}" method="POST" class="flex-1 min-w-[110px]">
+                                @csrf
+                                <x-ui.button type="submit" variant="primary" size="sm" :full-width="true"
+                                    onclick="return confirm('{{ __('Deseja confirmar a devolução deste exemplar?') }}')">
+                                    {{ __('Devolver') }}
+                                </x-ui.button>
+                            </form>
+                            <x-ui.button type="button" variant="secondary" size="sm"
+                                onclick="openRenewModal({{ $loan->id }}, @js($loan->localCopy->centralItem->title), '{{ $loan->due_date->format('Y-m-d') }}')">
+                                {{ __('Renovar') }}
+                            </x-ui.button>
+                            @if($waUrl)
+                                <x-ui.button variant="whatsapp" size="sm" :href="$waUrl" target="_blank" rel="noopener noreferrer">
+                                    WhatsApp
+                                </x-ui.button>
+                            @endif
+                            <form action="{{ route('loans.destroy', $loan->id) }}" method="POST" class="inline">
+                                @csrf
+                                @method('DELETE')
+                                <x-ui.button type="submit" variant="danger-outline" size="sm"
+                                    onclick="return confirm('{{ __('Deseja cancelar este empréstimo registrado por engano?') }}')">
+                                    {{ __('Cancelar') }}
+                                </x-ui.button>
+                            </form>
+                        </div>
+                    @else
+                        <div class="pt-2 border-t border-border-subtle/70 flex justify-end">
+                            <form action="{{ route('loans.reopen', $loan->id) }}" method="POST" class="inline">
+                                @csrf
+                                <button type="submit" onclick="return confirm('{{ __('Deseja desfazer esta devolução e reabrir o empréstimo?') }}')"
+                                    class="text-xs text-ink-muted hover:text-primary font-semibold underline underline-offset-2 cursor-pointer">
+                                    {{ __('Desfazer devolução') }}
+                                </button>
+                            </form>
+                        </div>
+                    @endif
+                </x-ui.card>
+            @endforeach
+        </div>
+
+        <!-- Desktop Table (md+) -->
+        <x-ui.card padding="md" class="hidden md:block">
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse">
                     <thead>
-                        <tr class="border-b border-slate-850 text-slate-400 text-xs uppercase tracking-wider font-bold">
-                            <th class="py-4 px-4">{{ __('Livro') }}</th>
-                            <th class="py-4 px-4">{{ __('Leitor') }}</th>
-                            <th class="py-4 px-4">{{ __('Data Empréstimo') }}</th>
-                            <th class="py-4 px-4">{{ __('Data Limite') }}</th>
-                            <th class="py-4 px-4">{{ __('Data Devolução') }}</th>
-                            <th class="py-4 px-4">{{ __('Status') }}</th>
-                            <th class="py-4 px-4 text-right">{{ __('Ação') }}</th>
+                        <tr class="border-b border-border-subtle text-ink-muted text-xs uppercase tracking-wider font-bold">
+                            <th class="py-3 px-3">{{ __('Livro') }}</th>
+                            <th class="py-3 px-3">{{ $isPersonalMode ? __('Amigo / Leitor') : __('Leitor') }}</th>
+                            <th class="py-3 px-3">{{ __('Empréstimo') }}</th>
+                            <th class="py-3 px-3">{{ __('Data Limite') }}</th>
+                            <th class="py-3 px-3">{{ __('Devolução') }}</th>
+                            <th class="py-3 px-3">{{ __('Status') }}</th>
+                            <th class="py-3 px-3 text-right">{{ __('Ação') }}</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-850/50 text-sm">
+                    <tbody class="divide-y divide-border-subtle/60 text-sm">
                         @foreach($loans as $loan)
-                            <tr class="hover:bg-slate-900/10 transition duration-150">
-                                <!-- Book Info -->
-                                <td class="py-4 px-4">
-                                    <div class="font-semibold text-slate-200">
-                                        <a href="{{ route('catalog.show', $loan->localCopy->centralItem->id) }}" class="text-blue-400 hover:underline font-semibold">{{ $loan->localCopy->centralItem->title }}</a>
-                                    </div>
-                                    <div class="text-xs text-slate-500">{{ __('ISBN:') }} {{ $loan->localCopy->centralItem->isbn ?? __('Sem ISBN') }}</div>
-                                    <div class="text-[10px] text-blue-400">{{ $loan->localCopy->library->name }}</div>
+                            @php
+                                $isOverdue = $loan->isOverdue();
+                                $isDueToday = $loan->isDueToday();
+                                $phoneDigits = preg_replace('/\D+/', '', (string) ($loan->user?->phone ?? '')) ?? '';
+                                if (strlen($phoneDigits) === 10 || strlen($phoneDigits) === 11) {
+                                    $phoneDigits = '55' . $phoneDigits;
+                                }
+                                $waMsg = $isOverdue
+                                    ? "Olá, {$loan->user->name}! Passando para lembrar com carinho do livro \"{$loan->localCopy->centralItem->title}\" ({$loan->localCopy->library->name}), com data combinada em {$loan->due_date->format('d/m/Y')}. Quando puder devolver ou se quiser renovar, é só avisar!"
+                                    : "Olá, {$loan->user->name}! Lembrete amigável sobre o livro \"{$loan->localCopy->centralItem->title}\" ({$loan->localCopy->library->name}), previsto para devolução em {$loan->due_date->format('d/m/Y')}. Boa leitura!";
+                                $waUrl = $phoneDigits !== '' ? "https://wa.me/{$phoneDigits}?text=" . rawurlencode($waMsg) : null;
+                            @endphp
+                            <tr class="hover:bg-surface-subtle/60 transition">
+                                <td class="py-3 px-3">
+                                    <a href="{{ route('catalog.show', $loan->localCopy->centralItem->id) }}" class="font-semibold text-primary hover:underline">{{ $loan->localCopy->centralItem->title }}</a>
+                                    <div class="text-[11px] text-ink-muted">{{ $loan->localCopy->library->name }}</div>
+                                    @if($loan->notes)
+                                        <div class="text-[11px] text-ink-muted italic">{{ $loan->notes }}</div>
+                                    @endif
                                 </td>
-                                
-                                <!-- Reader Info -->
-                                <td class="py-4 px-4">
-                                    <div class="font-medium text-slate-200">
-                                        @if(Auth::user()->canEditUser($loan->user))
-                                            <a href="{{ route('users.edit', $loan->user->id) }}" class="text-blue-400 hover:underline font-semibold">{{ $loan->user->name }}</a>
-                                        @else
-                                            <span class="text-slate-200 font-medium">{{ $loan->user->name }}</span>
-                                        @endif
-                                    </div>
-                                    <div class="text-xs text-slate-500">{{ $loan->user->email }}</div>
-                                </td>
-                                
-                                <!-- Dates -->
-                                <td class="py-4 px-4 text-slate-300 text-xs">
-                                    {{ $loan->loan_date->format('d/m/Y') }}
-                                    <span class="block text-[10px] text-slate-500">{{ __('por') }} {{ $loan->attendant->name }}</span>
-                                </td>
-                                <td class="py-4 px-4 text-xs font-medium {{ (!$loan->return_date && $loan->due_date->isPast()) ? 'text-red-400' : 'text-slate-300' }}">
-                                    {{ $loan->due_date->format('d/m/Y') }}
-                                </td>
-                                <td class="py-4 px-4 text-slate-400 text-xs">
-                                    {{ $loan->return_date ? $loan->return_date->format('d/m/Y') : '—' }}
-                                </td>
-                                
-                                <!-- Status Badge -->
-                                <td class="py-4 px-4">
-                                    @if($loan->return_date)
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/15">
-                                            {{ __('Devolvido') }}
-                                        </span>
-                                    @elseif($loan->due_date->isPast())
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-500/10 text-red-400 border border-red-500/15 animate-pulse">
-                                            {{ __('Atrasado') }}
-                                        </span>
+                                <td class="py-3 px-3">
+                                    @if($user->canEditUser($loan->user))
+                                        <a href="{{ route('users.edit', $loan->user->id) }}" class="font-semibold text-ink hover:text-primary hover:underline">{{ $loan->user->name }}</a>
                                     @else
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-500/10 text-blue-400 border border-blue-500/15">
-                                            {{ __('Emprestado') }}
+                                        <span class="font-medium text-ink">{{ $loan->user->name }}</span>
+                                    @endif
+                                    <div class="text-[11px] text-ink-muted">
+                                        {{ str_ends_with(strtolower($loan->user->email), '@local.biblio.invalid') ? ($loan->user->phone ?: __('Cadastro rápido')) : $loan->user->email }}
+                                    </div>
+                                </td>
+                                <td class="py-3 px-3 text-xs text-ink-secondary">
+                                    {{ $loan->loan_date->format('d/m/Y') }}
+                                    <span class="block text-[10px] text-ink-muted">{{ __('por') }} {{ $loan->attendant->name }}</span>
+                                </td>
+                                <td class="py-3 px-3 text-xs font-semibold {{ $isOverdue ? 'text-red-600' : ($isDueToday ? 'text-amber-700' : 'text-ink-secondary') }}">
+                                    {{ $loan->due_date->format('d/m/Y') }}
+                                    @if($loan->renewals_count > 0)
+                                        <span class="block text-[10px] text-ink-muted font-normal">
+                                            {{ $loan->renewals_count }} {{ $loan->renewals_count === 1 ? __('renovação') : __('renovações') }}
                                         </span>
                                     @endif
                                 </td>
-                                
-                                <!-- Return Action Button -->
-                                <td class="py-4 px-4 text-right">
+                                <td class="py-3 px-3 text-xs text-ink-muted">{{ $loan->return_date ? $loan->return_date->format('d/m/Y') : '—' }}</td>
+                                <td class="py-3 px-3">
+                                    @if($loan->return_date)
+                                        <x-ui.badge tone="success" size="xs">{{ __('Devolvido') }}</x-ui.badge>
+                                    @elseif($isOverdue)
+                                        <x-ui.badge tone="danger" size="xs">{{ __('Atrasado') }}</x-ui.badge>
+                                    @elseif($isDueToday)
+                                        <x-ui.badge tone="warning" size="xs">{{ __('Vence hoje') }}</x-ui.badge>
+                                    @else
+                                        <x-ui.badge tone="info" size="xs">{{ __('Emprestado') }}</x-ui.badge>
+                                    @endif
+                                </td>
+                                <td class="py-3 px-3 text-right">
                                     @if(!$loan->return_date)
-                                        <form action="{{ route('loans.return', $loan->id) }}" method="POST" class="inline">
+                                        <div class="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                                            <form action="{{ route('loans.return', $loan->id) }}" method="POST" class="inline">
+                                                @csrf
+                                                <x-ui.button type="submit" variant="primary" size="xs" onclick="return confirm('{{ __('Deseja confirmar a devolução deste exemplar?') }}')">
+                                                    {{ __('Devolver') }}
+                                                </x-ui.button>
+                                            </form>
+                                            <x-ui.button type="button" variant="secondary" size="xs"
+                                                onclick="openRenewModal({{ $loan->id }}, @js($loan->localCopy->centralItem->title), '{{ $loan->due_date->format('Y-m-d') }}')">
+                                                {{ __('Renovar') }}
+                                            </x-ui.button>
+                                            @if($waUrl)
+                                                <x-ui.button variant="whatsapp" size="xs" :href="$waUrl" target="_blank" rel="noopener noreferrer">
+                                                    WhatsApp
+                                                </x-ui.button>
+                                            @endif
+                                            <form action="{{ route('loans.destroy', $loan->id) }}" method="POST" class="inline">
+                                                @csrf
+                                                @method('DELETE')
+                                                <x-ui.button type="submit" variant="danger-outline" size="xs" onclick="return confirm('{{ __('Deseja cancelar este empréstimo registrado por engano?') }}')">
+                                                    {{ __('Cancelar') }}
+                                                </x-ui.button>
+                                            </form>
+                                        </div>
+                                    @else
+                                        <form action="{{ route('loans.reopen', $loan->id) }}" method="POST" class="inline">
                                             @csrf
-                                            <button type="submit" onclick="return confirm('{{ __('Deseja confirmar a devolução deste exemplar?') }}')" 
-                                                class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3 py-1.5 rounded-lg text-xs transition duration-150 shadow-md shadow-emerald-600/10">
-                                                {{ __('Devolver') }}
+                                            <button type="submit" onclick="return confirm('{{ __('Deseja desfazer esta devolução e reabrir o empréstimo?') }}')"
+                                                class="text-xs text-ink-muted hover:text-primary font-semibold underline underline-offset-2 cursor-pointer">
+                                                {{ __('Desfazer devolução') }}
                                             </button>
                                         </form>
-                                    @else
-                                        <span class="text-slate-600 text-xs">—</span>
                                     @endif
                                 </td>
                             </tr>
@@ -237,13 +317,70 @@
                     </tbody>
                 </table>
             </div>
+        </x-ui.card>
 
-            <!-- Pagination -->
-            <div class="mt-6">
-                {{ $loans->links() }}
-            </div>
-        @endif
-    </div>
+        <div class="pt-1">
+            {{ $loans->links() }}
+        </div>
+    @endif
 </div>
+
+<!-- Renew Loan Modal (Bottom-sheet on mobile, centered on desktop) -->
+<x-ui.modal id="renew-loan-modal" heading-id="renew-modal-heading" max-width="max-w-sm">
+    <div class="space-y-4">
+        <div class="flex items-start justify-between gap-2 pb-3 border-b border-border-subtle">
+            <div class="min-w-0">
+                <h3 id="renew-modal-heading" class="text-base font-bold text-ink">{{ __('Renovar Empréstimo') }}</h3>
+                <p id="renew-book-title" class="text-xs text-ink-muted truncate mt-0.5"></p>
+            </div>
+            <button type="button" onclick="closeRenewModal()" aria-label="{{ __('Fechar') }}" class="text-ink-muted hover:text-ink p-1 text-xl leading-none cursor-pointer">&times;</button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+            @foreach([7, 14, 30] as $days)
+                <form method="POST" action="" class="renew-quick-form">
+                    @csrf
+                    <input type="hidden" name="days" value="{{ $days }}">
+                    <x-ui.button type="submit" variant="success-outline" size="sm" :full-width="true">
+                        +{{ $days }}d
+                    </x-ui.button>
+                </form>
+            @endforeach
+        </div>
+
+        <form id="renew-custom-form" method="POST" action="" class="space-y-3 pt-2 border-t border-border-subtle">
+            @csrf
+            <x-ui.field :label="__('Ou escolha uma nova data')" for="renew_due_date">
+                <x-ui.input type="date" id="renew_due_date" name="due_date" min="{{ date('Y-m-d') }}" required />
+            </x-ui.field>
+            <div class="flex justify-end gap-2">
+                <x-ui.button type="button" variant="ghost" size="sm" onclick="closeRenewModal()">{{ __('Cancelar') }}</x-ui.button>
+                <x-ui.button type="submit" variant="primary" size="sm">{{ __('Salvar prazo') }}</x-ui.button>
+            </div>
+        </form>
+    </div>
+</x-ui.modal>
 @endsection
 
+@section('scripts')
+<script type="application/json" id="loan-scanner-config">@json(['i18n' => ['startingCamera' => __('Iniciando câmera...'), 'scanningHint' => __('Aponte para o código de barras (EAN-13 / ISBN).')]])</script>
+@vite('resources/js/loans/scanner.js')
+<script>
+    function openRenewModal(loanId, bookTitle, currentDue) {
+        const url = `/loans/${loanId}/renew`;
+        document.getElementById('renew-book-title').textContent = bookTitle;
+        document.getElementById('renew-custom-form').action = url;
+        document.querySelectorAll('.renew-quick-form').forEach((f) => { f.action = url; });
+        document.getElementById('renew_due_date').value = currentDue;
+        document.getElementById('renew-loan-modal').classList.remove('hidden');
+    }
+
+    function closeRenewModal() {
+        document.getElementById('renew-loan-modal').classList.add('hidden');
+    }
+
+    document.getElementById('renew-loan-modal')?.addEventListener('click', function (e) {
+        if (e.target === this) closeRenewModal();
+    });
+</script>
+@endsection

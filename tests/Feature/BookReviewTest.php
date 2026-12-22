@@ -263,7 +263,7 @@ class BookReviewTest extends TestCase
         ]);
     }
 
-    public function test_library_manager_cannot_comment_on_book_not_in_own_library(): void
+    public function test_library_manager_can_comment_on_book_not_in_own_library_without_manager_badge(): void
     {
         $ownLib = \App\Models\Library::create(['name' => 'Minha Lib', 'is_active' => true]);
         $otherLib = \App\Models\Library::create(['name' => 'Outra Lib', 'is_active' => true]);
@@ -285,16 +285,23 @@ class BookReviewTest extends TestCase
 
         $this->actingAs($manager)->post(route('catalog.reviews.store', $book->id), [
             'rating' => 4,
-            'comment' => 'Tentando comentar obra alheia.',
-        ])->assertStatus(403);
+            'comment' => 'Comentário pessoal de leitura.',
+        ])->assertRedirect();
 
-        $this->assertDatabaseMissing('book_reviews', [
+        $this->assertDatabaseHas('book_reviews', [
             'user_id' => $manager->id,
             'central_item_id' => $book->id,
+            'rating' => 4,
+            'comment' => 'Comentário pessoal de leitura.',
         ]);
+
+        $this->get('/' . $book->share_code)
+            ->assertStatus(200)
+            ->assertSee('Comentário pessoal de leitura.')
+            ->assertDontSee('Gestor · Minha Lib');
     }
 
-    public function test_attendant_cannot_submit_book_review(): void
+    public function test_attendant_can_submit_book_review(): void
     {
         $library = \App\Models\Library::create(['name' => 'Lib Atendente', 'is_active' => true]);
         $attendant = User::factory()->create(['role' => 'attendant']);
@@ -315,7 +322,14 @@ class BookReviewTest extends TestCase
         $this->actingAs($attendant)->post(route('catalog.reviews.store', $book->id), [
             'rating' => 3,
             'comment' => 'Comentário de atendente.',
-        ])->assertStatus(403);
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('book_reviews', [
+            'user_id' => $attendant->id,
+            'central_item_id' => $book->id,
+            'rating' => 3,
+            'comment' => 'Comentário de atendente.',
+        ]);
     }
 
     public function test_library_manager_can_delete_own_comment_and_resubmit_without_unique_error(): void

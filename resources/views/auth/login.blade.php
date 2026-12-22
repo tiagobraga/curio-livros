@@ -2,7 +2,7 @@
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <x-ui.pwa-head theme-color="#1E4D2B" />
     <title>{{ __('Entrar — Biblió') }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -637,8 +637,13 @@
             </form>
 
             @if(Route::has('password.request'))
-                <div class="form-links">
+                <div class="form-links" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+                    <a href="{{ route('home') }}" class="form-link" id="link-home-institutional">← {{ __('Conhecer o Biblió') }}</a>
                     <a href="{{ route('password.request') }}" class="form-link" id="link-forgot-password">{{ __('Esqueceu a senha?') }}</a>
+                </div>
+            @else
+                <div class="form-links">
+                    <a href="{{ route('home') }}" class="form-link" id="link-home-institutional">← {{ __('Conhecer o Biblió') }}</a>
                 </div>
             @endif
 

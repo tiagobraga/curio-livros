@@ -1,456 +1,625 @@
 @extends('layouts.app')
 
-@section('title', __('Dashboard'))
+@section('title', __('Início'))
 
 @section('content')
-@if(Auth::user()->isLibraryUser())
-<div class="space-y-8">
-    <!-- Welcome Header -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-            <h1 class="text-3xl font-bold tracking-tight text-slate-100">{{ __('Olá') }}, {{ Auth::user()->name }}!</h1>
-            <p class="text-sm text-slate-400 mt-1">
-                @if($library)
-                    {{ __('Você está associado à(s) unidade(s):') }} <span class="text-emerald-700 font-bold dark:text-emerald-400">{{ $library->name }}</span>.
-                @else
-                    {{ __('Nenhuma biblioteca associada ao seu perfil. Entre em contato com o administrador.') }}
+@php
+    $user = Auth::user();
+    $isReader = $user->isLibraryUser();
+    $isPersonal = $isPersonalMode ?? $user->isPersonalLibraryMode();
+@endphp
+
+@if($isReader)
+    {{-- READER DASHBOARD --}}
+    <div class="space-y-6">
+        <x-ui.page-header
+            :title="__('Olá, :name!', ['name' => $user->name])"
+            :subtitle="$library ? __('Você está vinculado à: :name', ['name' => $library->name]) : __('Registre suas leituras e descubra livros das bibliotecas do Biblió.')"
+        />
+
+        <!-- Quick Actions -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <x-ui.button variant="primary" :href="route('readings.create')" :full-width="true">
+                + {{ __('Registrar leitura') }}
+            </x-ui.button>
+            <x-ui.button variant="secondary" :href="route('readings.index')" :full-width="true">
+                {{ __('Minhas Leituras') }}
+            </x-ui.button>
+            <x-ui.button variant="secondary" :href="route('catalog.index')" :full-width="true" class="col-span-2 sm:col-span-1">
+                {{ __('Explorar acervo') }}
+            </x-ui.button>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <x-ui.stat-card :label="__('Minhas leituras')" :value="$readingsCount ?? 0" tone="primary" :href="route('readings.index')" />
+            <x-ui.stat-card :label="__('Empréstimos ativos')" :value="$myLoans->whereNull('return_date')->count()" tone="info" :href="route('loans.index')" />
+            <x-ui.stat-card :label="__('Livros disponíveis')" :value="$totalBooks" class="col-span-2 sm:col-span-1" :href="route('catalog.index')" />
+        </div>
+
+        @if(($currentlyReading ?? collect())->isNotEmpty())
+            <x-ui.card class="space-y-4">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-lg font-bold text-ink">{{ __('Lendo agora') }}</h2>
+                    <a href="{{ route('readings.index') }}" class="text-xs font-semibold text-primary hover:underline">{{ __('Ver todas') }} →</a>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    @foreach($currentlyReading as $reading)
+                        @php
+                            $book = $reading->centralItem;
+                            $meta = $book->metadata ?? [];
+                        @endphp
+                        <a href="{{ route('catalog.show', $book->id) }}" class="flex items-center gap-3 p-3 rounded-2xl border border-border-subtle bg-surface-subtle hover:border-primary/50 transition">
+                            <x-ui.book-cover :src="$meta['cover_url'] ?? null" :alt="$book->title" size="xs" />
+                            <div class="min-w-0 flex-1 space-y-1">
+                                <h3 class="text-sm font-bold text-ink truncate">{{ $book->title }}</h3>
+                                <p class="text-xs text-ink-muted truncate">{{ $meta['author'] ?? __('Autor desconhecido') }}</p>
+                                @if($reading->sourceLabel())
+                                    <x-ui.badge tone="info" size="xs">{{ $reading->sourceLabel() }}</x-ui.badge>
+                                @endif
+                            </div>
+                        </a>
+                    @endforeach
+                </div>
+            </x-ui.card>
+        @endif
+
+        <!-- My Loans -->
+        <x-ui.card class="space-y-4">
+            <div class="flex items-center justify-between gap-2">
+                <h2 class="text-lg font-bold text-ink">{{ __('Meus Empréstimos') }}</h2>
+                @if($myLoans->isNotEmpty())
+                    <a href="{{ route('loans.index') }}" class="text-xs font-semibold text-primary hover:underline">{{ __('Ver todos') }} →</a>
                 @endif
-            </p>
-        </div>
-        <div class="flex items-center gap-3">
-            <a href="{{ route('catalog.index') }}" class="inline-flex items-center gap-2 bg-primary hover:bg-primary-hover text-white font-medium px-4 py-2.5 rounded-xl text-sm transition duration-150 shadow-lg shadow-emerald-950/15">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
-                </svg>
-                {{ __('Buscar Livros no Catálogo') }}
-            </a>
-        </div>
-    </div>
+            </div>
 
-    <!-- METRICS GRID -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
-        <!-- Card 1: Total Books in user's Libraries -->
-        <div class="bg-slate-900/40 backdrop-blur border border-slate-800/80 rounded-2xl p-6 flex items-center justify-between shadow-lg">
-            <div class="space-y-1">
-                <span class="block text-xs font-semibold uppercase tracking-wider text-slate-500">{{ __('Livros Disponíveis na(s) sua(s) unidade(s)') }}</span>
-                <span class="block text-3xl font-bold text-slate-100">{{ $totalBooks }}</span>
-            </div>
-            <div class="p-3 bg-blue-500/10 text-blue-400 rounded-xl">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
-                </svg>
-            </div>
-        </div>
+            @if($myLoans->isEmpty())
+                <x-ui.empty-state
+                    :title="__('Nenhum empréstimo registrado')"
+                    :description="__('Quando pegar livros emprestados na biblioteca, eles aparecerão aqui.')"
+                />
+            @else
+                <!-- Mobile cards -->
+                <div class="space-y-3 md:hidden">
+                    @foreach($myLoans->take(5) as $loan)
+                        <div class="p-3.5 rounded-2xl border border-border-subtle bg-surface-subtle space-y-1.5">
+                            <div class="flex items-start justify-between gap-2">
+                                <a href="{{ route('catalog.show', $loan->localCopy->centralItem->id) }}" class="font-bold text-sm text-ink hover:text-primary leading-snug">
+                                    {{ $loan->localCopy->centralItem->title }}
+                                </a>
+                                @if($loan->return_date)
+                                    <x-ui.badge tone="success" size="xs">{{ __('Devolvido') }}</x-ui.badge>
+                                @elseif($loan->isOverdue())
+                                    <x-ui.badge tone="danger" size="xs">{{ __('Atrasado') }}</x-ui.badge>
+                                @elseif($loan->isDueToday())
+                                    <x-ui.badge tone="warning" size="xs">{{ __('Vence hoje') }}</x-ui.badge>
+                                @else
+                                    <x-ui.badge tone="info" size="xs">{{ __('Emprestado') }}</x-ui.badge>
+                                @endif
+                            </div>
+                            <p class="text-xs text-ink-muted">{{ __('Prazo:') }} <strong class="text-ink-secondary">{{ $loan->due_date->format('d/m/Y') }}</strong></p>
+                        </div>
+                    @endforeach
+                </div>
 
-        <!-- Card 2: User's Active Loans -->
-        <div class="bg-slate-900/40 backdrop-blur border border-slate-800/80 rounded-2xl p-6 flex items-center justify-between shadow-lg">
-            <div class="space-y-1">
-                <span class="block text-xs font-semibold uppercase tracking-wider text-slate-500">{{ __('Meus Empréstimos Ativos') }}</span>
-                <span class="block text-3xl font-bold text-slate-100">{{ $myLoans->whereNull('return_date')->count() }}</span>
-            </div>
-            <div class="p-3 bg-indigo-500/10 text-indigo-400 rounded-xl">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0-4.5 4.5M21 7.5H7.5" />
-                </svg>
-            </div>
-        </div>
-    </div>
+                <!-- Desktop table -->
+                <div class="hidden md:block overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="border-b border-border-subtle text-ink-muted text-xs uppercase tracking-wider font-bold">
+                                <th class="py-3 px-3">{{ __('Livro') }}</th>
+                                <th class="py-3 px-3">{{ __('Data Empréstimo') }}</th>
+                                <th class="py-3 px-3">{{ __('Prazo Devolução') }}</th>
+                                <th class="py-3 px-3">{{ __('Status') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-border-subtle/60 text-sm">
+                            @foreach($myLoans->take(8) as $loan)
+                                <tr class="hover:bg-surface-subtle/60 transition">
+                                    <td class="py-3 px-3 font-semibold text-ink">
+                                        <a href="{{ route('catalog.show', $loan->localCopy->centralItem->id) }}" class="hover:text-primary hover:underline">
+                                            {{ $loan->localCopy->centralItem->title }}
+                                        </a>
+                                    </td>
+                                    <td class="py-3 px-3 text-ink-muted text-xs">{{ $loan->loan_date->format('d/m/Y') }}</td>
+                                    <td class="py-3 px-3 text-ink-muted text-xs">{{ $loan->due_date->format('d/m/Y') }}</td>
+                                    <td class="py-3 px-3">
+                                        @if($loan->return_date)
+                                            <x-ui.badge tone="success" size="xs">{{ __('Devolvido') }}</x-ui.badge>
+                                        @elseif($loan->isOverdue())
+                                            <x-ui.badge tone="danger" size="xs">{{ __('Atrasado') }}</x-ui.badge>
+                                        @elseif($loan->isDueToday())
+                                            <x-ui.badge tone="warning" size="xs">{{ __('Vence hoje') }}</x-ui.badge>
+                                        @else
+                                            <x-ui.badge tone="info" size="xs">{{ __('Emprestado') }}</x-ui.badge>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </x-ui.card>
 
-    <!-- MAIN TWO-COLUMN LAYOUT -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <!-- LEFT COLUMN: Loans and Recent Books -->
-        <div class="lg:col-span-2 space-y-8">
-            <!-- MY LOANS -->
-            <div class="bg-slate-900/30 backdrop-blur border border-slate-800/80 rounded-3xl p-6 shadow-xl">
-                <h2 class="text-xl font-bold tracking-tight text-slate-100 mb-6">{{ __('Meus Empréstimos') }}</h2>
-                
-                @if($myLoans->isEmpty())
-                    <div class="text-center py-12 border border-dashed border-slate-800 rounded-2xl">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-12 h-12 text-slate-700 mx-auto mb-3">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
-                        </svg>
-                        <p class="text-slate-500 text-sm">{{ __('Você não possui empréstimos registrados.') }}</p>
-                    </div>
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <x-ui.card class="lg:col-span-2 space-y-4">
+                <h2 class="text-lg font-bold text-ink">{{ __('Novidades do Acervo') }}</h2>
+                @if($recentBooks->isEmpty())
+                    <p class="text-sm text-ink-muted text-center py-6">{{ __('Nenhum livro recém-cadastrado na sua unidade.') }}</p>
                 @else
-                    <div class="overflow-x-auto">
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                        @foreach($recentBooks->take(6) as $book)
+                            @php $meta = $book->metadata ?? []; @endphp
+                            <a href="{{ route('catalog.show', $book->id) }}" class="group space-y-1.5">
+                                <x-ui.book-cover :src="$meta['cover_url'] ?? null" :alt="$book->title" size="full" />
+                                <h3 class="text-xs font-bold text-ink group-hover:text-primary line-clamp-2 leading-tight">{{ $book->title }}</h3>
+                                <p class="text-[11px] text-ink-muted truncate">{{ $meta['author'] ?? '' }}</p>
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
+            </x-ui.card>
+
+            <x-ui.card class="space-y-4">
+                <h2 class="text-lg font-bold text-ink">{{ __('Mais Bem Avaliados') }}</h2>
+                @if($topRatedBooks->isEmpty())
+                    <p class="text-sm text-ink-muted text-center py-6">{{ __('Nenhum livro avaliado ainda.') }}</p>
+                @else
+                    <div class="space-y-3">
+                        @foreach($topRatedBooks as $book)
+                            @php $meta = $book->metadata ?? []; @endphp
+                            <a href="{{ route('catalog.show', $book->id) }}" class="flex items-center gap-3 p-2.5 rounded-2xl border border-border-subtle bg-surface-subtle hover:border-primary/40 transition">
+                                <x-ui.book-cover :src="$meta['cover_url'] ?? null" :alt="$book->title" size="xs" />
+                                <div class="min-w-0 flex-1">
+                                    <h3 class="text-xs font-bold text-ink truncate">{{ $book->title }}</h3>
+                                    <x-ui.star-rating :rating="$book->reviews_avg_rating ?? 0" size="xs" :show-value="true" class="mt-0.5" />
+                                </div>
+                            </a>
+                        @endforeach
+                    </div>
+                @endif
+            </x-ui.card>
+        </div>
+
+        <!-- Network Feed Preview (Reader) -->
+        <x-ui.card class="space-y-4">
+            <div class="flex items-center justify-between gap-2">
+                <h2 class="text-lg font-bold text-ink">{{ __('Na sua rede') }}</h2>
+                <div class="flex items-center gap-3 text-xs font-semibold">
+                    <a href="{{ route('explore.index') }}" class="text-ink-muted hover:text-primary">{{ __('Explorar') }}</a>
+                    <a href="{{ route('feed.index') }}" class="text-primary hover:underline">{{ __('Ver feed') }} →</a>
+                </div>
+            </div>
+            @if(($networkFeedPreview ?? collect())->isEmpty())
+                <p class="text-sm text-ink-muted">{{ __('Siga leitores ou explore clubes para acompanhar novidades por aqui.') }}</p>
+            @else
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    @foreach($networkFeedPreview as $entry)
+                        @php $meta = $entry->book->metadata ?? []; @endphp
+                        <a href="{{ route('catalog.show', $entry->book->id) }}" class="flex items-center gap-3 p-3 rounded-2xl border border-border-subtle bg-surface-subtle hover:border-primary/40 transition">
+                            <x-ui.book-cover :src="$meta['cover_url'] ?? null" :alt="$entry->book->title" size="xs" />
+                            <div class="min-w-0 flex-1 space-y-0.5">
+                                <p class="text-[11px] text-ink-muted truncate">
+                                    <strong class="text-ink">{{ $entry->user->name }}</strong>
+                                    @if($entry->type === 'review') {{ __('avaliou') }} @elseif($entry->type === 'reading') {{ __('registrou leitura') }} @else {{ __('adicionou') }} @endif
+                                </p>
+                                <h3 class="text-xs font-bold text-ink truncate">{{ $entry->book->title }}</h3>
+                            </div>
+                        </a>
+                    @endforeach
+                </div>
+            @endif
+        </x-ui.card>
+    </div>
+@else
+    {{-- STAFF / PERSONAL LIBRARY OWNER / CURATOR DASHBOARD --}}
+    <div class="space-y-6">
+        <x-ui.page-header
+            :title="__('Olá, :name!', ['name' => $user->name])"
+            :subtitle="$library
+                ? ($isPersonal ? __('Sua estante: :name', ['name' => $library->name]) : __('Operando em: :name', ['name' => $library->name]))
+                : __('Visão global do sistema e curadoria de acervos.')"
+        />
+
+        <!-- Quick Actions -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <x-ui.button variant="primary" :href="route('catalog.create')" :full-width="true">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 48.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.821 1.316Z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Z" />
+                </svg>
+                {{ __('Escanear livro') }}
+            </x-ui.button>
+
+            <x-ui.button variant="secondary" :href="route('readings.create')" :full-width="true">
+                + {{ __('Registrar leitura') }}
+            </x-ui.button>
+
+            <x-ui.button variant="secondary" :href="route('loans.create')" :full-width="true">
+                {{ __('Emprestar livro') }}
+            </x-ui.button>
+
+            @if(!empty($primaryPublicLibrary) && !empty($primaryLibraryShareUrl))
+                <x-ui.button variant="whatsapp" :full-width="true"
+                    onclick="openBiblioShareFromElement(this)"
+                    data-share-heading="{{ __('Compartilhar Minha Estante') }}"
+                    data-share-title="{{ $primaryPublicLibrary->name }}"
+                    data-share-text="{{ $primaryLibraryShareText }}"
+                    data-share-url="{{ $primaryLibraryShareUrl }}"
+                    data-share-library="{{ $primaryPublicLibrary->name }}">
+                    {{ __('Compartilhar estante') }}
+                </x-ui.button>
+            @elseif(!empty($firstManagedLibrary))
+                <x-ui.button variant="subtle" :href="route('libraries.edit', $firstManagedLibrary->id)" :full-width="true">
+                    {{ __('Ativar página pública') }}
+                </x-ui.button>
+            @else
+                <x-ui.button variant="subtle" :href="route('catalog.index')" :full-width="true">
+                    {{ __('Abrir catálogo') }}
+                </x-ui.button>
+            @endif
+        </div>
+
+        <!-- Actionable Alerts -->
+        @if(($pendingBorrowRequestsCount ?? 0) > 0 || ($lateLoansCount ?? 0) > 0 || ($pendingUserRequestsCount ?? 0) > 0)
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                @if(($pendingBorrowRequestsCount ?? 0) > 0)
+                    <a href="{{ route('borrow_requests.index') }}" class="block">
+                        <x-ui.alert type="info" :title="$pendingBorrowRequestsCount . ' ' . ($pendingBorrowRequestsCount === 1 ? __('pedido de empréstimo pendente') : __('pedidos de empréstimo pendentes'))">
+                            {{ __('Leitores da rede solicitaram livros da sua estante. Toque para responder.') }}
+                        </x-ui.alert>
+                    </a>
+                @endif
+                @if(($lateLoansCount ?? 0) > 0)
+                    <a href="{{ route('loans.index', ['status' => 'late']) }}" class="block">
+                        <x-ui.alert type="error" :title="$lateLoansCount . ' ' . ($lateLoansCount === 1 ? __('empréstimo atrasado') : __('empréstimos atrasados'))">
+                            {{ __('Toque para revisar e enviar um lembrete amigável pelo WhatsApp.') }}
+                        </x-ui.alert>
+                    </a>
+                @endif
+                @if(($pendingUserRequestsCount ?? 0) > 0)
+                    <a href="{{ route('users.index') }}" class="block">
+                        <x-ui.alert type="warning" :title="$pendingUserRequestsCount . ' ' . ($pendingUserRequestsCount === 1 ? __('solicitação de vínculo pendente') : __('solicitações de vínculo pendentes'))">
+                            {{ __('Novos leitores aguardando aprovação para acessar sua estante.') }}
+                        </x-ui.alert>
+                    </a>
+                @endif
+            </div>
+        @endif
+
+        <!-- Compact Metrics Grid -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <x-ui.stat-card :label="$isPersonal ? __('Na estante') : __('Total de Livros')" :value="$totalBooks" tone="primary" :href="route('catalog.index')" />
+            <x-ui.stat-card :label="__('Emprestados')" :value="$activeLoansCount" tone="info" :href="route('loans.index', ['status' => 'active'])" />
+            <x-ui.stat-card :label="__('Atrasados')" :value="$lateLoansCount" :tone="$lateLoansCount > 0 ? 'danger' : 'neutral'" :href="route('loans.index', ['status' => 'late'])" />
+            @if($isPersonal)
+                <x-ui.stat-card :label="__('Minhas leituras')" :value="$readingsCount ?? 0" tone="success" :href="route('readings.index')" />
+            @else
+                <x-ui.stat-card :label="__('Usuários')" :value="$totalUsers" :href="route('users.index')" />
+            @endif
+        </div>
+
+        @if($isPersonal)
+            {{-- PERSONAL LIBRARY ACTION-FIRST HOME --}}
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <!-- Active Loans (with 1-tap Return & WhatsApp) -->
+                <x-ui.card class="space-y-4">
+                    <div class="flex items-center justify-between gap-2">
+                        <h2 class="text-lg font-bold text-ink">{{ __('Com quem estão meus livros') }}</h2>
+                        <a href="{{ route('loans.index') }}" class="text-xs font-semibold text-primary hover:underline">{{ __('Ver todos') }} →</a>
+                    </div>
+
+                    @if(($activeLoansList ?? collect())->isEmpty())
+                        <x-ui.empty-state
+                            :title="__('Tudo na estante!')"
+                            :description="__('Nenhum livro emprestado no momento. Quando emprestar para um amigo, registre aqui para não esquecer.')"
+                        >
+                            <x-slot:actions>
+                                <x-ui.button variant="secondary" size="sm" :href="route('loans.create')">
+                                    {{ __('Registrar empréstimo') }}
+                                </x-ui.button>
+                            </x-slot:actions>
+                        </x-ui.empty-state>
+                    @else
+                        <div class="space-y-3">
+                            @foreach($activeLoansList as $loan)
+                                @php
+                                    $item = $loan->localCopy->centralItem;
+                                    $meta = $item->metadata ?? [];
+                                    $isOverdue = $loan->isOverdue();
+                                    $phoneDigits = preg_replace('/\D+/', '', (string) ($loan->user?->phone ?? '')) ?? '';
+                                    if (strlen($phoneDigits) === 10 || strlen($phoneDigits) === 11) {
+                                        $phoneDigits = '55' . $phoneDigits;
+                                    }
+                                    $waMsg = $isOverdue
+                                        ? "Olá, {$loan->user->name}! Passando para lembrar com carinho do livro \"{$item->title}\" ({$loan->localCopy->library->name}), com data combinada em {$loan->due_date->format('d/m/Y')}. Quando puder devolver ou se quiser renovar, é só avisar!"
+                                        : "Olá, {$loan->user->name}! Lembrete amigável sobre o livro \"{$item->title}\" ({$loan->localCopy->library->name}), previsto para devolução em {$loan->due_date->format('d/m/Y')}. Boa leitura!";
+                                    $waUrl = $phoneDigits !== '' ? "https://wa.me/{$phoneDigits}?text=" . rawurlencode($waMsg) : null;
+                                @endphp
+                                <div class="p-3.5 rounded-2xl border {{ $isOverdue ? 'border-red-200 bg-red-50/40' : 'border-border-subtle bg-surface-subtle' }} space-y-3">
+                                    <div class="flex items-start gap-3">
+                                        <x-ui.book-cover :src="$meta['cover_url'] ?? null" :alt="$item->title" size="xs" />
+                                        <div class="min-w-0 flex-1 space-y-0.5">
+                                            <a href="{{ route('catalog.show', $item->id) }}" class="font-bold text-sm text-ink hover:text-primary line-clamp-1">{{ $item->title }}</a>
+                                            <p class="text-xs text-ink-secondary truncate">{{ $loan->user->name }}</p>
+                                            <div class="flex items-center gap-2 pt-0.5">
+                                                @if($isOverdue)
+                                                    <x-ui.badge tone="danger" size="xs">{{ __('Atrasado') }} · {{ $loan->due_date->format('d/m') }}</x-ui.badge>
+                                                @elseif($loan->isDueToday())
+                                                    <x-ui.badge tone="warning" size="xs">{{ __('Vence hoje') }}</x-ui.badge>
+                                                @else
+                                                    <x-ui.badge tone="info" size="xs">{{ __('Até') }} {{ $loan->due_date->format('d/m/Y') }}</x-ui.badge>
+                                                @endif
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <form action="{{ route('loans.return', $loan->id) }}" method="POST" class="flex-1">
+                                            @csrf
+                                            <x-ui.button type="submit" variant="success-outline" size="sm" :full-width="true">
+                                                {{ __('Marcar devolvido') }}
+                                            </x-ui.button>
+                                        </form>
+                                        @if($waUrl)
+                                            <x-ui.button variant="whatsapp" size="sm" :href="$waUrl" target="_blank" rel="noopener noreferrer">
+                                                WhatsApp
+                                            </x-ui.button>
+                                        @endif
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+                </x-ui.card>
+
+                <!-- Currently Reading -->
+                <x-ui.card class="space-y-4">
+                    <div class="flex items-center justify-between gap-2">
+                        <h2 class="text-lg font-bold text-ink">{{ __('Lendo agora') }}</h2>
+                        <a href="{{ route('readings.index') }}" class="text-xs font-semibold text-primary hover:underline">{{ __('Minhas Leituras') }} →</a>
+                    </div>
+
+                    @if(($currentlyReading ?? collect())->isEmpty())
+                        <x-ui.empty-state
+                            :title="__('Qual livro você está lendo?')"
+                            :description="__('Registre até livros emprestados ou digitais — eles ficam em Minhas Leituras sem entrar na sua estante.')"
+                        >
+                            <x-slot:actions>
+                                <x-ui.button variant="primary" size="sm" :href="route('readings.create', ['status' => 'reading'])">
+                                    + {{ __('Registrar leitura') }}
+                                </x-ui.button>
+                            </x-slot:actions>
+                        </x-ui.empty-state>
+                    @else
+                        <div class="space-y-3">
+                            @foreach($currentlyReading as $reading)
+                                @php
+                                    $book = $reading->centralItem;
+                                    $meta = $book->metadata ?? [];
+                                @endphp
+                                <a href="{{ route('catalog.show', $book->id) }}" class="flex items-center gap-3 p-3 rounded-2xl border border-border-subtle bg-surface-subtle hover:border-primary/50 transition">
+                                    <x-ui.book-cover :src="$meta['cover_url'] ?? null" :alt="$book->title" size="sm" />
+                                    <div class="min-w-0 flex-1 space-y-1">
+                                        <h3 class="text-sm font-bold text-ink line-clamp-1">{{ $book->title }}</h3>
+                                        <p class="text-xs text-ink-muted truncate">{{ $meta['author'] ?? __('Autor desconhecido') }}</p>
+                                        <div class="flex flex-wrap gap-1.5 pt-0.5">
+                                            <x-ui.badge tone="primary" size="xs">{{ __('Lendo agora') }}</x-ui.badge>
+                                            @if($reading->sourceLabel())
+                                                <x-ui.badge tone="neutral" size="xs">{{ $reading->sourceLabel() }}</x-ui.badge>
+                                            @endif
+                                        </div>
+                                    </div>
+                                </a>
+                            @endforeach
+                        </div>
+                    @endif
+                </x-ui.card>
+            </div>
+
+            <!-- Recently Added on Shelf -->
+            @if(($recentShelfBooks ?? collect())->isNotEmpty())
+                <x-ui.card class="space-y-4">
+                    <div class="flex items-center justify-between gap-2">
+                        <h2 class="text-lg font-bold text-ink">{{ __('Últimos livros na sua estante') }}</h2>
+                        <a href="{{ route('catalog.index') }}" class="text-xs font-semibold text-primary hover:underline">{{ __('Ver estante') }} →</a>
+                    </div>
+                    <div class="grid grid-cols-3 sm:grid-cols-6 gap-3">
+                        @foreach($recentShelfBooks as $book)
+                            @php $meta = $book->metadata ?? []; @endphp
+                            <a href="{{ route('catalog.show', $book->id) }}" class="group space-y-1.5">
+                                <x-ui.book-cover :src="$meta['cover_url'] ?? null" :alt="$book->title" size="full" />
+                                <span class="block text-[11px] font-semibold text-ink group-hover:text-primary line-clamp-2 leading-tight">{{ $book->title }}</span>
+                            </a>
+                        @endforeach
+                    </div>
+                </x-ui.card>
+            @endif
+        @endif
+
+        <!-- Network Feed Preview (Staff / Personal) -->
+        <x-ui.card class="space-y-4">
+            <div class="flex items-center justify-between gap-2">
+                <h2 class="text-lg font-bold text-ink">{{ __('Na sua rede') }}</h2>
+                <div class="flex items-center gap-3 text-xs font-semibold">
+                    <a href="{{ route('explore.index') }}" class="text-ink-muted hover:text-primary">{{ __('Explorar') }}</a>
+                    <a href="{{ route('feed.index') }}" class="text-primary hover:underline">{{ __('Ver feed') }} →</a>
+                </div>
+            </div>
+            @if(($networkFeedPreview ?? collect())->isEmpty())
+                <p class="text-sm text-ink-muted">{{ __('Siga leitores ou participe de clubes para acompanhar novidades por aqui.') }}</p>
+            @else
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    @foreach($networkFeedPreview as $entry)
+                        @php $meta = $entry->book->metadata ?? []; @endphp
+                        <a href="{{ route('catalog.show', $entry->book->id) }}" class="flex items-center gap-3 p-3 rounded-2xl border border-border-subtle bg-surface-subtle hover:border-primary/40 transition">
+                            <x-ui.book-cover :src="$meta['cover_url'] ?? null" :alt="$entry->book->title" size="xs" />
+                            <div class="min-w-0 flex-1 space-y-0.5">
+                                <p class="text-[11px] text-ink-muted truncate">
+                                    <strong class="text-ink">{{ $entry->user->name }}</strong>
+                                    @if($entry->type === 'review') {{ __('avaliou') }} @elseif($entry->type === 'reading') {{ __('registrou leitura') }} @else {{ __('adicionou') }} @endif
+                                </p>
+                                <h3 class="text-xs font-bold text-ink truncate">{{ $entry->book->title }}</h3>
+                            </div>
+                        </a>
+                    @endforeach
+                </div>
+            @endif
+        </x-ui.card>
+
+        <!-- Getting Started Checklist for Small/New Libraries -->
+        @if($user->isAttendant() && ($totalBooks < 3 || $totalUsers === 0))
+            <x-ui.card class="space-y-4">
+                <div>
+                    <h2 class="text-base font-bold text-ink">{{ __('Primeiros passos na sua estante') }}</h2>
+                    <p class="text-xs text-ink-muted mt-0.5">{{ __('Siga esta lista rápida para deixar tudo pronto:') }}</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                    <a href="{{ route('catalog.create') }}" class="p-3.5 rounded-2xl border {{ $totalBooks > 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-surface-subtle border-border-subtle text-ink hover:border-primary' }}">
+                        <span class="font-bold block">{{ $totalBooks > 0 ? '✓ ' : '1. ' }}{{ __('Cadastrar primeiro livro') }}</span>
+                        <span class="text-[11px] opacity-80">{{ __('Use a câmera ou digite o ISBN.') }}</span>
+                    </a>
+                    @if(!empty($firstManagedLibrary))
+                        <a href="{{ route('libraries.edit', $firstManagedLibrary->id) }}" class="p-3.5 rounded-2xl border {{ $firstManagedLibrary->is_public_page ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-surface-subtle border-border-subtle text-ink hover:border-primary' }}">
+                            <span class="font-bold block">{{ $firstManagedLibrary->is_public_page ? '✓ ' : '2. ' }}{{ __('Ativar página pública') }}</span>
+                            <span class="text-[11px] opacity-80">{{ __('Gere seu link para compartilhar.') }}</span>
+                        </a>
+                    @endif
+                    <a href="{{ route('readings.create') }}" class="p-3.5 rounded-2xl border {{ ($readingsCount ?? 0) > 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-surface-subtle border-border-subtle text-ink hover:border-primary' }}">
+                        <span class="font-bold block">{{ ($readingsCount ?? 0) > 0 ? '✓ ' : '3. ' }}{{ __('Registrar uma leitura') }}</span>
+                        <span class="text-[11px] opacity-80">{{ __('Inclua livros emprestados ou digitais.') }}</span>
+                    </a>
+                    <a href="{{ route('loans.create') }}" class="p-3.5 rounded-2xl border {{ ($totalLoansEver ?? 0) > 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-surface-subtle border-border-subtle text-ink hover:border-primary' }}">
+                        <span class="font-bold block">{{ ($totalLoansEver ?? 0) > 0 ? '✓ ' : '4. ' }}{{ __('Registrar empréstimo') }}</span>
+                        <span class="text-[11px] opacity-80">{{ __('Acompanhe prazos e devoluções.') }}</span>
+                    </a>
+                </div>
+            </x-ui.card>
+        @endif
+
+        <!-- Statistics & History: collapsed for personal mode, open for institutional/curator mode -->
+        @php
+            $statsContent = view()->exists('dashboard') ? true : false;
+        @endphp
+
+        @if($isPersonal)
+            <x-ui.accordion :title="__('Estatísticas e movimentações recentes')" :subtitle="__('Gráfico de 30 dias e histórico de empréstimos e devoluções')">
+                <div class="space-y-6 pt-3">
+                    <div class="h-56 relative">
+                        <canvas id="circulationChart"></canvas>
+                    </div>
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-sm font-bold text-ink">{{ __('Últimas movimentações') }}</h3>
+                            <a href="{{ route('transactions.index') }}" class="text-xs font-semibold text-primary hover:underline">{{ __('Ver histórico completo') }} →</a>
+                        </div>
+                        @if($recentTransactions->isEmpty())
+                            <p class="text-xs text-ink-muted">{{ __('Nenhuma movimentação registrada ainda.') }}</p>
+                        @else
+                            <div class="space-y-2">
+                                @foreach($recentTransactions as $tx)
+                                    <div class="p-3 rounded-xl border border-border-subtle bg-surface-subtle text-xs flex items-center justify-between gap-3">
+                                        <span class="text-ink-secondary min-w-0 truncate">{{ $tx->description }}</span>
+                                        <span class="text-[11px] text-ink-muted flex-shrink-0">{{ $tx->date->format('d/m') }}</span>
+                                    </div>
+                                @endforeach
+                            </div>
+                        @endif
+                    </div>
+                </div>
+            </x-ui.accordion>
+        @else
+            {{-- INSTITUTIONAL / CURATOR FULL STATS --}}
+            <x-ui.card class="space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-lg font-bold text-ink">{{ __('Fluxo de Circulação') }}</h2>
+                        <p class="text-xs text-ink-muted mt-0.5">{{ __('Empréstimos vs Devoluções diárias nos últimos 30 dias.') }}</p>
+                    </div>
+                    <div class="flex items-center gap-4 text-xs font-semibold">
+                        <span class="flex items-center gap-1.5 text-blue-700"><span class="w-2.5 h-2.5 bg-blue-500 rounded-full"></span> {{ __('Empréstimos') }}</span>
+                        <span class="flex items-center gap-1.5 text-emerald-700"><span class="w-2.5 h-2.5 bg-emerald-500 rounded-full"></span> {{ __('Devoluções') }}</span>
+                    </div>
+                </div>
+                <div class="h-64 relative">
+                    <canvas id="circulationChart"></canvas>
+                </div>
+            </x-ui.card>
+
+            <x-ui.card class="space-y-4">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-lg font-bold text-ink">{{ __('Transações Recentes') }}</h2>
+                        <p class="text-xs text-ink-muted">{{ __('Últimos eventos e atualizações no sistema.') }}</p>
+                    </div>
+                    <x-ui.button variant="secondary" size="sm" :href="route('transactions.index')">
+                        {{ __('Ver todas') }} →
+                    </x-ui.button>
+                </div>
+
+                @if($recentTransactions->isEmpty())
+                    <x-ui.empty-state :title="__('Nenhuma transação registrada recentemente.')" />
+                @else
+                    <!-- Mobile cards -->
+                    <div class="space-y-2.5 md:hidden">
+                        @foreach($recentTransactions as $tx)
+                            <div class="p-3.5 rounded-2xl border border-border-subtle bg-surface-subtle space-y-1.5 text-xs">
+                                <div class="flex items-center justify-between gap-2">
+                                    <x-ui.badge :tone="match($tx->type) { 'loan' => 'info', 'return' => 'success', 'overdue' => 'danger', 'new_book' => 'primary', default => 'neutral' }" size="xs">
+                                        {{ __($tx->type_label) }}
+                                    </x-ui.badge>
+                                    <span class="text-[11px] text-ink-muted">{{ $tx->date->format('d/m/Y H:i') }}</span>
+                                </div>
+                                <p class="text-ink-secondary">{{ $tx->description }}</p>
+                                <p class="text-[11px] text-ink-muted">{{ $tx->library_name }}</p>
+                            </div>
+                        @endforeach
+                    </div>
+
+                    <!-- Desktop table -->
+                    <div class="hidden md:block overflow-x-auto">
                         <table class="w-full text-left border-collapse">
                             <thead>
-                                <tr class="border-b border-slate-850 text-slate-400 text-xs uppercase tracking-wider font-bold">
-                                    <th class="py-4 px-4">{{ __('Livro') }}</th>
-                                    <th class="py-4 px-4">{{ __('Data Empréstimo') }}</th>
-                                    <th class="py-4 px-4">{{ __('Prazo Devolução') }}</th>
-                                    <th class="py-4 px-4">{{ __('Status') }}</th>
+                                <tr class="border-b border-border-subtle text-ink-muted text-xs uppercase tracking-wider font-bold">
+                                    <th class="py-3 px-3">{{ __('Tipo') }}</th>
+                                    <th class="py-3 px-3">{{ __('Descrição') }}</th>
+                                    <th class="py-3 px-3">{{ __('Unidade') }}</th>
+                                    <th class="py-3 px-3">{{ __('Data / Hora') }}</th>
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-slate-850/50 text-sm">
-                                @foreach($myLoans as $loan)
-                                    <tr class="hover:bg-slate-900/20 transition duration-150">
-                                        <td class="py-4 px-4">
-                                            <div class="font-medium text-slate-200">{{ $loan->localCopy->centralItem->title }}</div>
-                                            <div class="text-xs text-slate-500">{{ __('ISBN:') }} {{ $loan->localCopy->centralItem->isbn ?? __('Sem ISBN') }}</div>
+                            <tbody class="divide-y divide-border-subtle/60 text-sm">
+                                @foreach($recentTransactions as $tx)
+                                    <tr class="hover:bg-surface-subtle/60 transition">
+                                        <td class="py-3 px-3">
+                                            <x-ui.badge :tone="match($tx->type) { 'loan' => 'info', 'return' => 'success', 'overdue' => 'danger', 'new_book' => 'primary', default => 'neutral' }" size="xs">
+                                                {{ __($tx->type_label) }}
+                                            </x-ui.badge>
                                         </td>
-                                        <td class="py-4 px-4 text-slate-400">
-                                            {{ $loan->loan_date->format('d/m/Y') }}
-                                        </td>
-                                        <td class="py-4 px-4 text-slate-400">
-                                            {{ $loan->due_date->format('d/m/Y') }}
-                                        </td>
-                                        <td class="py-4 px-4">
-                                            @if($loan->return_date)
-                                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/15">
-                                                    {{ __('Devolvido') }}
-                                                </span>
-                                            @elseif($loan->due_date->isPast())
-                                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-500/10 text-red-400 border border-red-500/15 animate-pulse">
-                                                    {{ __('Atrasado') }}
-                                                </span>
-                                            @else
-                                                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-500/10 text-blue-400 border border-blue-500/15">
-                                                    {{ __('Emprestado') }}
-                                                </span>
-                                            @endif
-                                        </td>
+                                        <td class="py-3 px-3 text-ink-secondary text-xs">{{ $tx->description }}</td>
+                                        <td class="py-3 px-3 text-xs text-ink-muted">{{ $tx->library_name }}</td>
+                                        <td class="py-3 px-3 text-xs text-ink-muted">{{ $tx->date->format('d/m/Y H:i') }}</td>
                                     </tr>
                                 @endforeach
                             </tbody>
                         </table>
                     </div>
                 @endif
-            </div>
-
-            <!-- RECENT BOOKS -->
-            <div class="bg-slate-900/30 backdrop-blur border border-slate-800/80 rounded-3xl p-6 shadow-xl">
-                <h2 class="text-xl font-bold tracking-tight text-slate-100 mb-6">{{ __('Novidades do Acervo (10 Mais Recentes)') }}</h2>
-                
-                @if($recentBooks->isEmpty())
-                    <p class="text-slate-500 text-sm text-center py-8">{{ __('Nenhum livro recém-cadastrado na sua unidade.') }}</p>
-                @else
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        @foreach($recentBooks as $book)
-                            @php
-                                $meta = $book->metadata;
-                                $author = $meta['author'] ?? __('Autor desconhecido');
-                                $cover = $meta['cover_url'] ?? null;
-                            @endphp
-                            <a href="{{ route('catalog.show', $book->id) }}" class="flex gap-4 p-3 bg-slate-900/20 hover:bg-slate-900/40 rounded-2xl border border-slate-850 hover:border-slate-700 transition duration-150">
-                                <div class="w-12 h-16 bg-slate-950 rounded-lg overflow-hidden border border-slate-800 flex-shrink-0 flex items-center justify-center">
-                                    @if($cover)
-                                        <img src="{{ $cover }}" alt="Capa" class="w-full h-full object-cover">
-                                    @else
-                                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5 text-slate-700">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
-                                        </svg>
-                                    @endif
-                                </div>
-                                <div class="min-w-0 flex-1 flex flex-col justify-center">
-                                    <h4 class="font-bold text-sm text-slate-100 truncate">{{ $book->title }}</h4>
-                                    <p class="text-xs text-slate-400 truncate">{{ $author }}</p>
-                                </div>
-                            </a>
-                        @endforeach
-                    </div>
-                @endif
-            </div>
-        </div>
-
-        <!-- RIGHT COLUMN: Ratings & Comments -->
-        <div class="space-y-8">
-            <!-- TOP RATED BOOKS -->
-            <div class="bg-slate-900/30 backdrop-blur border border-slate-800/80 rounded-3xl p-6 shadow-xl">
-                <h2 class="text-xl font-bold tracking-tight text-slate-100 mb-6">{{ __('Mais Bem Avaliados') }}</h2>
-                
-                @if($topRatedBooks->isEmpty())
-                    <p class="text-slate-500 text-sm text-center py-8">{{ __('Nenhum livro avaliado ainda.') }}</p>
-                @else
-                    <div class="space-y-4">
-                        @foreach($topRatedBooks as $book)
-                            @php
-                                $meta = $book->metadata;
-                                $author = $meta['author'] ?? __('Autor desconhecido');
-                                $cover = $meta['cover_url'] ?? null;
-                            @endphp
-                            <a href="{{ route('catalog.show', $book->id) }}" class="flex items-center gap-4 p-3 bg-slate-900/20 hover:bg-slate-900/40 rounded-2xl border border-slate-850 hover:border-slate-700 transition duration-150">
-                                <div class="w-10 h-14 bg-slate-950 rounded-lg overflow-hidden border border-slate-800 flex-shrink-0 flex items-center justify-center">
-                                    @if($cover)
-                                        <img src="{{ $cover }}" alt="Capa" class="w-full h-full object-cover">
-                                    @else
-                                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-4 h-4 text-slate-700">
-                                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
-                                        </svg>
-                                    @endif
-                                </div>
-                                <div class="min-w-0 flex-1">
-                                    <h4 class="font-bold text-xs text-slate-100 truncate">{{ $book->title }}</h4>
-                                    <div class="flex items-center gap-1 mt-1">
-                                        <div class="flex text-amber-400">
-                                            @for($i = 1; $i <= 5; $i++)
-                                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5 {{ $i <= round($book->reviews_avg_rating ?? 0) ? 'text-amber-400' : 'text-slate-700' }}">
-                                                    <path fill-rule="evenodd" d="M10.788 3.21c.448-1.077 1.976-1.077 2.424 0l2.082 5.006 5.404.434c1.164.093 1.636 1.545.749 2.305l-4.117 3.527 1.257 5.273c.271 1.136-.964 2.033-1.96 1.425L12 18.354 7.373 21.18c-.996.608-2.231-.29-1.96-1.425l1.257-5.273-4.117-3.527c-.887-.76-.415-2.212.749-2.305l5.404-.434 2.082-5.005Z" clip-rule="evenodd" />
-                                                </svg>
-                                            @endfor
-                                        </div>
-                                        <span class="text-[10px] text-slate-500 font-bold">({{ number_format($book->reviews_avg_rating ?? 0, 1) }})</span>
-                                    </div>
-                                </div>
-                            </a>
-                        @endforeach
-                    </div>
-                @endif
-            </div>
-
-            <!-- COMMUNITY COMMENTS -->
-            <div class="bg-slate-900/30 backdrop-blur border border-slate-800/80 rounded-3xl p-6 shadow-xl">
-                <h2 class="text-xl font-bold tracking-tight text-slate-100 mb-6">{{ __('Comentários dos Leitores') }}</h2>
-                
-                @if($recentComments->isEmpty())
-                    <p class="text-slate-500 text-sm text-center py-8">{{ __('Nenhum comentário registrado nos livros mais avaliados.') }}</p>
-                @else
-                    <div class="space-y-4">
-                        @foreach($recentComments as $comment)
-                            <div class="p-4 bg-slate-900/20 rounded-2xl border border-slate-850 space-y-2">
-                                <div class="flex justify-between items-start">
-                                    <div class="min-w-0">
-                                        <span class="block text-xs font-semibold text-slate-200 truncate">{{ $comment->user->name }}</span>
-                                        <span class="block text-[10px] text-slate-500">{{ __('sobre') }} <a href="{{ route('catalog.show', $comment->centralItem->id) }}" class="text-blue-400 hover:underline">{{ $comment->centralItem->title }}</a></span>
-                                    </div>
-                                    <div class="flex text-amber-400 flex-shrink-0">
-                                        @for($i = 1; $i <= 5; $i++)
-                                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="w-3 h-3 {{ $i <= $comment->rating ? 'text-amber-400' : 'text-slate-700' }}">
-                                                <path fill-rule="evenodd" d="M10.788 3.21c.448-1.077 1.976-1.077 2.424 0l2.082 5.006 5.404.434c1.164.093 1.636 1.545.749 2.305l-4.117 3.527 1.257 5.273c.271 1.136-.964 2.033-1.96 1.425L12 18.354 7.373 21.18c-.996.608-2.231-.29-1.96-1.425l1.257-5.273-4.117-3.527c-.887-.76-.415-2.212.749-2.305l5.404-.434 2.082-5.005Z" clip-rule="evenodd" />
-                                            </svg>
-                                        @endfor
-                                    </div>
-                                </div>
-                                <p class="text-xs text-slate-400 italic font-light line-clamp-3">"{{ $comment->comment }}"</p>
-                            </div>
-                        @endforeach
-                    </div>
-                @endif
-            </div>
-        </div>
-    </div>
-</div>
-@else
-<div class="space-y-8">
-    <!-- Welcome Header -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-            <h1 class="text-3xl font-bold tracking-tight text-slate-100">{{ __('Olá') }}, {{ Auth::user()->name }}!</h1>
-            <p class="text-sm text-slate-400 mt-1">
-                @if($library)
-                    {{ __('Você está operando no acervo da unidade:') }} <span class="text-emerald-700 font-bold dark:text-emerald-400">{{ $library->name }}</span>.
-                @else
-                    {{ __('Visão global do sistema. Curadoria de acervos activa.') }}
-                @endif
-            </p>
-        </div>
-        
-        <!-- Actions shortcuts -->
-        <div class="flex items-center gap-3">
-            @if(Auth::user()->isAttendant())
-                <a href="{{ route('catalog.create') }}" class="inline-flex items-center gap-2 bg-primary hover:bg-primary-hover text-white font-medium px-4 py-2.5 rounded-xl text-sm transition duration-150 shadow-lg shadow-emerald-950/15">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-4 h-4">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.75-7.75h-15" />
-                    </svg>
-                    {{ __('Novo Livro (Scanner)') }}
-                </a>
-                <a href="{{ route('loans.index') }}" class="inline-flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-medium px-4 py-2.5 rounded-xl text-sm transition duration-150">
-                    {{ __('Novo Empréstimo') }}
-                </a>
-            @endif
-        </div>
-    </div>
-
-    <!-- METRICS GRID -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        <!-- Card 1: Total Books -->
-        <div class="bg-slate-900/40 backdrop-blur border border-slate-800/80 rounded-2xl p-6 flex items-center justify-between shadow-lg">
-            <div class="space-y-1">
-                <span class="block text-xs font-semibold uppercase tracking-wider text-slate-500">{{ __('Total de Livros') }}</span>
-                <span class="block text-3xl font-bold text-slate-100">{{ $totalBooks }}</span>
-            </div>
-            <div class="p-3 bg-blue-500/10 text-blue-400 rounded-xl">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
-                </svg>
-            </div>
-        </div>
-
-        <!-- Card 2: Active Loans -->
-        <div class="bg-slate-900/40 backdrop-blur border border-slate-800/80 rounded-2xl p-6 flex items-center justify-between shadow-lg">
-            <div class="space-y-1">
-                <span class="block text-xs font-semibold uppercase tracking-wider text-slate-500">{{ __('Empréstimos Ativos') }}</span>
-                <span class="block text-3xl font-bold text-slate-100">{{ $activeLoansCount }}</span>
-            </div>
-            <div class="p-3 bg-indigo-500/10 text-indigo-400 rounded-xl">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0-4.5 4.5M21 7.5H7.5" />
-                </svg>
-            </div>
-        </div>
-
-        <!-- Card 3: Late Loans -->
-        <div class="bg-slate-900/40 backdrop-blur border border-slate-800/80 rounded-2xl p-6 flex items-center justify-between shadow-lg {{ $lateLoansCount > 0 ? 'border-red-900/50 bg-red-950/5' : '' }}">
-            <div class="space-y-1">
-                <span class="block text-xs font-semibold uppercase tracking-wider text-slate-500">{{ __('Atrasados') }}</span>
-                <span class="block text-3xl font-bold {{ $lateLoansCount > 0 ? 'text-red-400' : 'text-slate-100' }}">{{ $lateLoansCount }}</span>
-            </div>
-            <div class="p-3 {{ $lateLoansCount > 0 ? 'bg-red-500/15 text-red-400' : 'bg-slate-800 text-slate-400' }} rounded-xl">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
-                </svg>
-            </div>
-        </div>
-
-        <!-- Card 4: Users -->
-        <div class="bg-slate-900/40 backdrop-blur border border-slate-800/80 rounded-2xl p-6 flex items-center justify-between shadow-lg">
-            <div class="space-y-1">
-                <span class="block text-xs font-semibold uppercase tracking-wider text-slate-500">{{ __('Usuários') }}</span>
-                <span class="block text-3xl font-bold text-slate-100">{{ $totalUsers }}</span>
-            </div>
-            <div class="p-3 bg-amber-500/10 text-amber-400 rounded-xl">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.109A2.25 2.25 0 0 1 12.75 21.5h-1.5a2.25 2.25 0 0 1-2.25-2.263V19.13m4.786-3.07M9.786 16.06a8.96 8.96 0 0 0-4.786-3.07M9.786 16.06A8.961 8.961 0 0 1 15 13c1.381 0 2.677.312 3.834.869m-8.154 2.191A8.961 8.961 0 0 0 5 13M5 13a9.06 9.06 0 0 0-2.625.372 9.337 9.337 0 0 0-4.121-.952 4.125 4.125 0 0 0 7.533-2.493M5 13v.109a2.25 2.25 0 0 0 2.25 2.263h1.5a2.25 2.25 0 0 0 2.25-2.263v-.109m0 0V14.1" />
-                </svg>
-            </div>
-        </div>
-    </div>
-
-    <!-- SECOND ROW: CIRCULATION CHART -->
-    <div class="bg-slate-900/30 backdrop-blur border border-slate-800/80 rounded-3xl p-6 shadow-xl">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-            <div>
-                <h2 class="text-xl font-bold tracking-tight text-slate-100">{{ __('Fluxo de Circulação') }}</h2>
-                <p class="text-xs text-slate-400 mt-1">{{ __('Empréstimos vs Devoluções diárias nos últimos 30 dias.') }}</p>
-            </div>
-            <div class="flex items-center gap-4 text-xs font-semibold">
-                <span class="flex items-center gap-1.5 text-blue-400">
-                    <span class="w-3 h-3 bg-blue-500 rounded-full"></span> {{ __('Empréstimos') }}
-                </span>
-                <span class="flex items-center gap-1.5 text-emerald-400">
-                    <span class="w-3 h-3 bg-emerald-500 rounded-full"></span> {{ __('Devoluções') }}
-                </span>
-            </div>
-        </div>
-        
-        <div class="h-64 relative">
-            <canvas id="circulationChart"></canvas>
-        </div>
-    </div>
-
-    <!-- RECENT ACTIVITY (TRANSACTIONS) -->
-    <div class="bg-slate-900/30 backdrop-blur border border-slate-800/80 rounded-3xl p-6 shadow-xl">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-            <div>
-                <h2 class="text-xl font-bold tracking-tight text-slate-100">{{ __('Transações Recentes') }}</h2>
-                <p class="text-xs text-slate-400 mt-1">{{ __('Últimos eventos e atualizações no sistema.') }}</p>
-            </div>
-            
-            <a href="{{ route('transactions.index') }}" class="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 font-bold px-4 py-2.5 rounded-xl text-xs transition duration-150">
-                {{ __('Ver todas as transações →') }}
-            </a>
-        </div>
-        
-        @if($recentTransactions->isEmpty())
-            <div class="text-center py-12 border border-dashed border-slate-800 rounded-2xl">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-12 h-12 text-slate-700 mx-auto mb-3">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
-                </svg>
-                <p class="text-slate-500 text-sm">{{ __('Nenhuma transação registrada recentemente.') }}</p>
-            </div>
-        @else
-            <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
-                    <thead>
-                        <tr class="border-b border-slate-850 text-slate-400 text-xs uppercase tracking-wider font-bold">
-                            <th class="py-4 px-4">{{ __('Tipo') }}</th>
-                            <th class="py-4 px-4">{{ __('Descrição') }}</th>
-                            <th class="py-4 px-4">{{ __('Unidade') }}</th>
-                            <th class="py-4 px-4">{{ __('Data / Hora') }}</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-850/50 text-sm">
-                        @foreach($recentTransactions as $tx)
-                            <tr class="hover:bg-slate-900/20 transition duration-150">
-                                <td class="py-4 px-4">
-                                    @if($tx->type === 'loan')
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/15">
-                                            {{ __('Empréstimo') }}
-                                        </span>
-                                    @elseif($tx->type === 'return')
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/15">
-                                            {{ __('Devolução') }}
-                                        </span>
-                                    @elseif($tx->type === 'overdue')
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-500/10 text-red-400 border border-red-500/15 animate-pulse">
-                                            {{ __('Atraso') }}
-                                        </span>
-                                    @elseif($tx->type === 'new_book')
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/10 text-purple-400 border border-purple-500/15">
-                                            {{ __('Novo Livro') }}
-                                        </span>
-                                    @elseif($tx->type === 'new_user')
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/15">
-                                            {{ __('Novo Usuário') }}
-                                        </span>
-                                    @endif
-                                </td>
-                                <td class="py-4 px-4 text-slate-200">
-                                    @if($tx->type === 'loan' || $tx->type === 'return' || $tx->type === 'overdue')
-                                        @if($tx->book_id && $tx->user_id)
-                                            {{ __('Prazo de devolução de') }} '
-                                            <a href="{{ route('catalog.show', $tx->book_id) }}" class="text-blue-400 hover:underline font-medium">{{ $tx->book_title }}</a>
-                                            ' {{ $tx->type === 'loan' ? __('emprestado para o leitor') : ($tx->type === 'return' ? __('devolvido pelo leitor') : __('expirou para o leitor')) }}
-                                            @if(Auth::user()->isManager())
-                                                <a href="{{ route('users.edit', $tx->user_id) }}" class="text-blue-400 hover:underline font-medium">{{ $tx->user_name }}</a>.
-                                            @else
-                                                <span class="font-medium text-slate-300">{{ $tx->user_name }}</span>.
-                                            @endif
-                                        @else
-                                            {{ $tx->description }}
-                                        @endif
-                                    @elseif($tx->type === 'new_book')
-                                        @if($tx->book_id)
-                                            {{ __('Novo exemplar de') }} '
-                                            <a href="{{ route('catalog.show', $tx->book_id) }}" class="text-blue-400 hover:underline font-medium">{{ $tx->book_title }}</a>
-                                            ' {{ __('cadastrado na unidade') }} {{ $tx->library_name }}.
-                                        @else
-                                            {{ $tx->description }}
-                                        @endif
-                                    @elseif($tx->type === 'new_user')
-                                        @if($tx->user_id)
-                                            {{ __('Novo leitor') }} 
-                                            @if(Auth::user()->isManager())
-                                                <a href="{{ route('users.edit', $tx->user_id) }}" class="text-blue-400 hover:underline font-medium">{{ $tx->user_name }}</a>
-                                            @else
-                                                <span class="font-medium text-slate-300">{{ $tx->user_name }}</span>
-                                            @endif
-                                            {{ __('cadastrado no sistema.') }}
-                                        @else
-                                            {{ $tx->description }}
-                                        @endif
-                                    @else
-                                        {{ $tx->description }}
-                                    @endif
-                                </td>
-                                <td class="py-4 px-4 text-xs text-slate-400">
-                                    {{ $tx->library_name }}
-                                </td>
-                                <td class="py-4 px-4 text-xs text-slate-400">
-                                    {{ $tx->date->format('d/m/Y H:i') }}
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
+            </x-ui.card>
         @endif
     </div>
-</div>
+
+    @if(!empty($primaryPublicLibrary) && !empty($primaryLibraryShareUrl))
+        @include('partials.share-modal', [
+            'defaultShareHeading' => __('Compartilhar Minha Estante'),
+            'defaultShareTitle' => $primaryPublicLibrary->name,
+            'defaultShareText' => $primaryLibraryShareText,
+            'defaultShareUrl' => $primaryLibraryShareUrl,
+        ])
+    @endif
 @endif
 @endsection
 
 @section('scripts')
+@if(!$isReader)
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
     document.addEventListener('DOMContentLoaded', function() {
@@ -460,19 +629,19 @@
         new Chart(ctx, {
             type: 'bar',
             data: {
-                labels: {!! json_encode($chartLabels ?? []) !!},
+                labels: @json($chartLabels ?? []),
                 datasets: [
                     {
-                        label: 'Empréstimos',
-                        data: {!! json_encode($loansChartValues ?? []) !!},
+                        label: @json(__('Empréstimos')),
+                        data: @json($loansChartValues ?? []),
                         backgroundColor: '#3b82f6',
                         borderRadius: 6,
                         borderSkipped: false,
                     },
                     {
-                        label: 'Devoluções',
-                        data: {!! json_encode($returnsChartValues ?? []) !!},
-                        backgroundColor: '#10b981',
+                        label: @json(__('Devoluções')),
+                        data: @json($returnsChartValues ?? []),
+                        backgroundColor: '#1E4D2B',
                         borderRadius: 6,
                         borderSkipped: false,
                     }
@@ -482,57 +651,25 @@
                 responsive: true,
                 maintainAspectRatio: false,
                 plugins: {
-                    legend: {
-                        display: false
-                    },
+                    legend: { display: false },
                     tooltip: {
                         mode: 'index',
                         intersect: false,
-                        backgroundColor: '#0f172a',
-                        titleColor: '#f1f5f9',
-                        bodyColor: '#cbd5e1',
-                        borderColor: '#334155',
-                        borderWidth: 1,
-                        padding: 10,
-                        bodyFont: {
-                            family: 'Inter, system-ui, sans-serif',
-                            size: 12
-                        },
-                        titleFont: {
-                            family: 'Inter, system-ui, sans-serif',
-                            weight: 'bold',
-                            size: 13
-                        }
                     }
                 },
                 scales: {
                     x: {
-                        grid: {
-                            display: false
-                        },
-                        ticks: {
-                            color: '#94a3b8',
-                            font: {
-                                size: 10
-                            }
-                        }
+                        grid: { display: false },
+                        ticks: { color: '#6B675E', font: { size: 10 } }
                     },
                     y: {
-                        grid: {
-                            color: '#334155',
-                            drawTicks: false
-                        },
-                        ticks: {
-                            color: '#94a3b8',
-                            font: {
-                                size: 10
-                            },
-                            precision: 0
-                        }
+                        grid: { color: '#E0DDD8', drawTicks: false },
+                        ticks: { color: '#6B675E', font: { size: 10 }, precision: 0 }
                     }
                 }
             }
         });
     });
 </script>
+@endif
 @endsection

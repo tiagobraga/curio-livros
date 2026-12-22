@@ -10,6 +10,9 @@ export default defineConfig({
                 'resources/css/app.css',
                 'resources/js/app.js',
                 'resources/js/catalog/create.js',
+                'resources/js/readings/create.js',
+                'resources/js/loans/scanner.js',
+                'resources/js/share/extras.js',
             ],
             refresh: true,
             fonts: [

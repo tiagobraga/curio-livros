@@ -124,13 +124,13 @@ class CatalogLibraryScopingTest extends TestCase
         $responseLib->assertStatus(200);
         $responseLib->assertSee('Biblioteca Pública do Bairro');
         $responseLib->assertSee('História Local');
-        $responseLib->assertSee('Disponível (3)');
-        $responseLib->assertDontSee('Disponível (10)');
+        $responseLib->assertSee(__('Disponível') . ' (3)');
+        $responseLib->assertDontSee(__('Disponível') . ' (10)');
 
         // 2. Visit shared book with library parameter (?lib=PUBBAR)
         $responseBook = $this->get('/' . $book->share_code . '?lib=PUBBAR');
         $responseBook->assertStatus(200);
-        $responseBook->assertSee('Exemplares Disponíveis — Biblioteca Pública do Bairro');
+        $responseBook->assertSee(__('Exemplares Disponíveis —') . ' Biblioteca Pública do Bairro');
         $responseBook->assertSee('CALL-PUB-100');
         $responseBook->assertDontSee('CALL-OUTRA-999');
         $responseBook->assertDontSee('Outra Biblioteca');

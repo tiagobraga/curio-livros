@@ -128,13 +128,15 @@ class AuthController extends Controller
             ],
         ]);
 
-        // Create the library
+        // Create the library (defaults to personal library + public shelf unless explicitly unchecked)
+        $isPublicPage = $request->has('is_public_page') ? $request->boolean('is_public_page') : true;
+
         $library = Library::create([
             'name' => $validated['library_name'],
             'description' => $validated['description'] ?? null,
             'address' => $validated['address'] ?? null,
-            'library_type' => $validated['library_type'] ?? null,
-            'is_public_page' => $request->has('is_public_page'),
+            'library_type' => !empty($validated['library_type']) ? $validated['library_type'] : 'Pessoal',
+            'is_public_page' => $isPublicPage,
             'share_code' => !empty($validated['share_code']) ? strtoupper($validated['share_code']) : null,
             'is_active' => true,
         ]);

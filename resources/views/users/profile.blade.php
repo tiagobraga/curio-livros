@@ -4,11 +4,28 @@
 
 @section('content')
 <div class="space-y-8 max-w-4xl mx-auto">
-    <!-- Header -->
-    <div>
-        <h1 class="text-3xl font-bold tracking-tight text-slate-100">{{ __('Configurações de Perfil') }}</h1>
-        <p class="text-sm text-slate-400 mt-1">{{ __('Gerencie suas informações pessoais e credenciais de acesso ao Biblió.') }}</p>
-    </div>
+    <x-ui.page-header
+        :title="__('Meu Perfil')"
+        :subtitle="__('Gerencie suas informações pessoais e credenciais de acesso ao Biblió.')"
+    >
+        <x-slot:actions>
+            <x-ui.button variant="secondary" size="sm" :href="route('readings.index')">
+                {{ __('Minhas Leituras') }} →
+            </x-ui.button>
+        </x-slot:actions>
+    </x-ui.page-header>
+
+    @if(empty($user->getOwnedOrManagedLibraryIds()))
+        <div class="bg-emerald-50 border border-emerald-200 rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+                <h2 class="text-sm font-bold text-emerald-950">{{ __('Quer compartilhar seus próprios livros?') }}</h2>
+                <p class="text-xs text-emerald-900 mt-0.5">{{ __('Crie sua biblioteca pessoal gratuita com a mesma conta para catalogar e emprestar livros para amigos e comunidade.') }}</p>
+            </div>
+            <a href="{{ route('libraries.create') }}" class="bg-primary hover:bg-primary-hover text-white font-semibold px-4 py-2.5 rounded-xl text-xs transition shadow-sm flex-shrink-0 text-center">
+                {{ __('Criar minha biblioteca pessoal') }}
+            </a>
+        </div>
+    @endif
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <!-- Form Container (Left Column) -->
@@ -20,7 +37,7 @@
                 {{ __('Dados Pessoais') }}
             </h2>
 
-            <form action="{{ route('profile.update') }}" method="POST" class="space-y-5">
+            <form action="{{ route('profile.update') }}" method="POST" enctype="multipart/form-data" class="space-y-5">
                 @csrf
                 @method('PUT')
 
@@ -42,6 +59,50 @@
 
                 <!-- Telefone Celular -->
                 @include('partials.phone-input', ['value' => $user->phone])
+
+                <!-- Perfil Social -->
+                <div class="border-t border-border-subtle pt-5 mt-5 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-sm font-bold text-ink">{{ __('Perfil Social na Rede de Leitores') }}</h3>
+                            <p class="text-xs text-ink-muted mt-0.5">{{ __('Escolha como outros leitores encontram e acompanham suas leituras.') }}</p>
+                        </div>
+                        @if($user->username)
+                            <a href="{{ route('profile.public', $user->username) }}" class="text-xs font-semibold text-primary hover:underline">
+                                {{ __('Ver meu perfil público') }} ({{ '@' . $user->username }}) →
+                            </a>
+                        @endif
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <x-ui.field :label="__('Nome de usuário (@)')" for="username" :hint="__('Apenas letras, números, ponto, traço ou sublinhado.')" :error="$errors->first('username')">
+                            <x-ui.input type="text" id="username" name="username" minlength="3" maxlength="30" :value="old('username', $user->username)" placeholder="ana.leitora" />
+                        </x-ui.field>
+
+                        <x-ui.field :label="__('Visibilidade do perfil')" for="profile_visibility" :error="$errors->first('profile_visibility')">
+                            <x-ui.select id="profile_visibility" name="profile_visibility">
+                                <option value="public" {{ old('profile_visibility', $user->profile_visibility ?? 'public') === 'public' ? 'selected' : '' }}>{{ __('Público — qualquer pessoa pode ver') }}</option>
+                                <option value="followers" {{ old('profile_visibility', $user->profile_visibility) === 'followers' ? 'selected' : '' }}>{{ __('Só seguidores') }}</option>
+                                <option value="private" {{ old('profile_visibility', $user->profile_visibility) === 'private' ? 'selected' : '' }}>{{ __('Privado — somente você') }}</option>
+                            </x-ui.select>
+                        </x-ui.field>
+                    </div>
+
+                    <x-ui.field :label="__('Bio de leitura (opcional)')" for="reading_bio" :hint="__('Máximo de 255 caracteres.')" :error="$errors->first('reading_bio')">
+                        <x-ui.textarea id="reading_bio" name="reading_bio" rows="2" maxlength="255" :placeholder="__('Ex: Apaixonado por literatura brasileira, ficção científica e café.')">{{ old('reading_bio', $user->reading_bio) }}</x-ui.textarea>
+                    </x-ui.field>
+
+                    <div class="flex items-center gap-4">
+                        @if($user->avatar_url)
+                            <img src="{{ $user->avatar_url }}" alt="{{ $user->name }}" class="w-12 h-12 rounded-full object-cover border border-border-subtle flex-shrink-0">
+                        @else
+                            <span class="w-12 h-12 rounded-full bg-primary/15 text-primary font-bold text-base flex items-center justify-center flex-shrink-0">{{ strtoupper(mb_substr($user->name, 0, 1)) }}</span>
+                        @endif
+                        <x-ui.field :label="__('Foto de perfil (opcional)')" for="avatar_file" :hint="__('PNG ou JPG até 2 MB.')" :error="$errors->first('avatar_file')" class="flex-1">
+                            <input type="file" id="avatar_file" name="avatar_file" accept="image/*" class="block w-full text-xs text-ink-secondary file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer">
+                        </x-ui.field>
+                    </div>
+                </div>
 
                 <div class="border-t border-slate-800/50 pt-5 mt-5 space-y-4">
                     <div>
@@ -71,13 +132,13 @@
                     </div>
                 </div>
 
-                <div class="flex justify-between items-center pt-4 border-t border-slate-800/80">
-                    <button type="button" onclick="openPasswordModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-800 font-semibold px-5 py-2.5 rounded-xl text-sm transition duration-150">
+                <div class="flex flex-col-reverse sm:flex-row justify-between sm:items-center gap-2.5 pt-4 border-t border-border-subtle">
+                    <x-ui.button type="button" onclick="openPasswordModal()" variant="secondary" size="sm">
                         {{ __('Alterar Minha Senha') }}
-                    </button>
-                    <button type="submit" class="bg-primary hover:bg-primary-hover text-white font-semibold px-6 py-2.5 rounded-xl text-sm transition duration-150 shadow-md shadow-emerald-950/20">
+                    </x-ui.button>
+                    <x-ui.button type="submit" variant="primary" size="md">
                         {{ __('Salvar Alterações') }}
-                    </button>
+                    </x-ui.button>
                 </div>
             </form>
         </div>
@@ -159,8 +220,8 @@
 </div>
 
 <!-- Password Change Modal -->
-<div id="passwordModal" class="fixed inset-0 z-50 flex items-center justify-center hidden bg-slate-950/60 backdrop-blur-sm p-4">
-    <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+<div id="passwordModal" class="fixed inset-0 z-50 flex items-end sm:items-center justify-center hidden bg-black/50 backdrop-blur-xs sm:p-4">
+    <div class="bg-surface border border-border-subtle rounded-t-3xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 pb-safe">
         <div>
             <h3 class="text-lg font-bold text-slate-100">{{ __('Alterar Senha') }}</h3>
             <p class="text-xs text-slate-400 mt-1">{{ __('Insira e confirme sua nova senha para atualizar suas credenciais.') }}</p>

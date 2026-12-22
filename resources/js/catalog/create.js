@@ -28,6 +28,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const existingCopyText = document.getElementById('existing-copy-text');
     const lookupErrorBox = document.getElementById('lookup-error-box');
     const lookupErrorText = document.getElementById('lookup-error-text');
+    const confirmAddCopyInput = document.getElementById('confirm_add_copy');
+    const confirmedAddBadge = document.getElementById('confirmed-add-copy-badge');
+    const duplicateCheckUrl = config.checkDuplicatesUrl || '/catalog/check-duplicates';
+    const manualDupBox = document.getElementById('manual-duplicate-box');
+    const dupModal = document.getElementById('duplicate-book-modal');
+    const dupModalTitle = document.getElementById('dup-modal-book-title');
+    const dupModalLibrary = document.getElementById('dup-modal-library');
+    const dupModalQty = document.getElementById('dup-modal-qty');
+    const dupModalCall = document.getElementById('dup-modal-call');
+    const dupModalShelf = document.getElementById('dup-modal-shelf');
+    const dupModalEditLink = document.getElementById('dup-modal-edit-link');
+    const dupModalConfirmBtn = document.getElementById('dup-modal-confirm-add');
+    const dupModalCancelBtn = document.getElementById('dup-modal-cancel-next');
 
     const titleInput = document.getElementById('title');
     const authorInput = document.getElementById('author');
@@ -58,7 +71,162 @@ document.addEventListener('DOMContentLoaded', () => {
     let isCallNumberManuallyEdited = Boolean(callNumberInput?.value?.trim());
     let lastLookedUpIsbn = '';
     let lookupAbortController = null;
+    let manualDupTimer = null;
     let currentObjectUrl = null;
+
+    const resetAddCopyConfirmation = () => {
+        if (confirmAddCopyInput) confirmAddCopyInput.value = '0';
+        if (confirmedAddBadge) confirmedAddBadge.classList.add('hidden');
+    };
+
+    const closeDuplicateModal = () => {
+        if (dupModal) dupModal.classList.add('hidden');
+    };
+
+    const openDuplicateModal = ({ title, libraryName, existingCopy }) => {
+        if (!dupModal || !existingCopy) return;
+        if (dupModalTitle) dupModalTitle.textContent = title || titleInput?.value || '';
+        const selectedLibName = libraryName
+            || (librarySelect?.tagName === 'SELECT'
+                ? librarySelect.options[librarySelect.selectedIndex]?.text
+                : config.singleLibraryName)
+            || '';
+        if (dupModalLibrary) dupModalLibrary.textContent = selectedLibName;
+        if (dupModalQty) dupModalQty.textContent = String(existingCopy.quantity ?? 1);
+        if (dupModalCall) dupModalCall.textContent = existingCopy.call_number || '—';
+        if (dupModalShelf) dupModalShelf.textContent = existingCopy.shelf_location || '—';
+        if (dupModalEditLink) {
+            dupModalEditLink.href = existingCopy.edit_url || existingCopy.show_url || '#';
+        }
+        dupModal.classList.remove('hidden');
+    };
+
+    const hideManualDuplicates = () => {
+        if (!manualDupBox) return;
+        manualDupBox.innerHTML = '';
+        manualDupBox.classList.add('hidden');
+    };
+
+    const fillFromCollectiveItem = (item) => {
+        clearBibliographicFields();
+        resetAddCopyConfirmation();
+        hideExistingCopyBadge();
+        hideManualDuplicates();
+
+        if (titleInput && item.title) titleInput.value = item.title;
+        if (authorInput && item.author) authorInput.value = item.author;
+        if (isbnInput && item.isbn) isbnInput.value = item.isbn;
+        if (isbnSearchInput && item.isbn) isbnSearchInput.value = item.isbn;
+        if (publisherInput && item.publisher) publisherInput.value = item.publisher;
+        if (yearInput && item.publication_year) yearInput.value = item.publication_year;
+        if (pagesInput && item.pages) pagesInput.value = item.pages;
+        if (descriptionInput && item.description) descriptionInput.value = item.description;
+        if (subjectsInput && Array.isArray(item.subjects)) subjectsInput.value = item.subjects.join(', ');
+        if (item.cover_url) {
+            if (coverUrlInput) coverUrlInput.value = item.cover_url;
+            setCoverPreview(item.cover_url);
+        }
+        if (item.isbn) lastLookedUpIsbn = normalizeIsbn(item.isbn);
+        calculateCallNumber();
+    };
+
+    const renderManualDuplicates = (data) => {
+        if (!manualDupBox) return;
+        manualDupBox.innerHTML = '';
+        const inLib = Array.isArray(data.in_library) ? data.in_library : [];
+        const inCol = Array.isArray(data.in_collective) ? data.in_collective : [];
+
+        if (inLib.length === 0 && inCol.length === 0) {
+            manualDupBox.classList.add('hidden');
+            return;
+        }
+
+        const header = document.createElement('div');
+        header.className = 'font-bold text-[11px] uppercase tracking-wider text-slate-500 mb-2';
+        header.textContent = i18n.possibleDuplicates || 'Obras parecidas já cadastradas:';
+        manualDupBox.appendChild(header);
+
+        const list = document.createElement('div');
+        list.className = 'space-y-2';
+
+        inLib.forEach((item) => {
+            const row = document.createElement('div');
+            row.className = 'p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-wrap items-center justify-between gap-2';
+            const info = document.createElement('div');
+            info.className = 'min-w-0';
+            const t = document.createElement('div');
+            t.className = 'font-bold text-xs truncate';
+            t.textContent = `${item.title} (${i18n.alreadyInLibraryShort || 'já na sua biblioteca'})`;
+            const sub = document.createElement('div');
+            sub.className = 'text-[11px] text-amber-800';
+            sub.textContent = `${item.author || ''} · ${item.existing_copy?.quantity ?? 1} ex.`;
+            info.appendChild(t);
+            info.appendChild(sub);
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold cursor-pointer';
+            btn.textContent = i18n.inspectDuplicateBtn || 'Ver opções';
+            btn.addEventListener('click', () => {
+                fillFromCollectiveItem(item);
+                showExistingCopyBadge(item.existing_copy);
+                openDuplicateModal({ title: item.title, existingCopy: item.existing_copy });
+            });
+
+            row.appendChild(info);
+            row.appendChild(btn);
+            list.appendChild(row);
+        });
+
+        inCol.forEach((item) => {
+            const row = document.createElement('div');
+            row.className = 'p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 flex flex-wrap items-center justify-between gap-2';
+            const info = document.createElement('div');
+            info.className = 'min-w-0';
+            const t = document.createElement('div');
+            t.className = 'font-bold text-xs truncate';
+            t.textContent = `${item.title} (${i18n.inCollectiveShort || 'base coletiva'})`;
+            const sub = document.createElement('div');
+            sub.className = 'text-[11px] text-blue-800';
+            sub.textContent = item.author || item.publisher || '';
+            info.appendChild(t);
+            info.appendChild(sub);
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'px-2.5 py-1 rounded-lg bg-primary hover:bg-primary-hover text-white text-[11px] font-semibold cursor-pointer';
+            btn.textContent = i18n.useBookDataBtn || 'Usar dados';
+            btn.addEventListener('click', () => fillFromCollectiveItem(item));
+
+            row.appendChild(info);
+            row.appendChild(btn);
+            list.appendChild(row);
+        });
+
+        manualDupBox.appendChild(list);
+        manualDupBox.classList.remove('hidden');
+    };
+
+    const scheduleManualDuplicateCheck = () => {
+        if (manualDupTimer) clearTimeout(manualDupTimer);
+        const titleVal = (titleInput?.value || '').trim();
+        const isbnVal = normalizeIsbn(isbnInput?.value || '');
+        if (titleVal.length < 3 || isbnVal.length >= 10) {
+            hideManualDuplicates();
+            return;
+        }
+        manualDupTimer = setTimeout(() => {
+            const params = new URLSearchParams({ title: titleVal });
+            if (authorInput?.value?.trim()) params.set('author', authorInput.value.trim());
+            if (librarySelect?.value) params.set('library_id', librarySelect.value);
+            fetch(`${duplicateCheckUrl}?${params.toString()}`, { headers: { Accept: 'application/json' } })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((data) => {
+                    if (data) renderManualDuplicates(data);
+                })
+                .catch(() => {});
+        }, 450);
+    };
 
     const showLookupError = (msg) => {
         if (!lookupErrorBox || !lookupErrorText) return;
@@ -320,6 +488,10 @@ document.addEventListener('DOMContentLoaded', () => {
             .then((data) => {
                 currentLibraryConfig = data;
                 renderLibraryCustomFields(data.custom_fields || []);
+                if (Array.isArray(data.custom_fields) && data.custom_fields.length > 0 && customFieldsWrapper) {
+                    const parentDetails = customFieldsWrapper.closest('details');
+                    if (parentDetails) parentDetails.open = true;
+                }
                 calculateCallNumber();
             })
             .catch((err) => {
@@ -346,6 +518,8 @@ document.addEventListener('DOMContentLoaded', () => {
         lookupAbortController = new AbortController();
 
         clearLookupError();
+        resetAddCopyConfirmation();
+        hideManualDuplicates();
         if (!existingCopyOnly) {
             if (sourceBadge) sourceBadge.classList.add('hidden');
             hideExistingCopyBadge();
@@ -380,6 +554,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (existingCopyOnly) {
                     if (data.existing_copy) {
                         showExistingCopyBadge(data.existing_copy);
+                        openDuplicateModal({ title: data.title, existingCopy: data.existing_copy });
                     } else {
                         hideExistingCopyBadge();
                     }
@@ -403,17 +578,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (sourceBadge && sourceText) {
                     sourceBadge.classList.remove(
                         'hidden',
-                        'bg-emerald-500/10',
-                        'border-emerald-500/20',
-                        'text-emerald-300',
-                        'bg-blue-500/10',
-                        'border-blue-500/20',
-                        'text-blue-300'
+                        'bg-emerald-50',
+                        'border-emerald-300',
+                        'text-emerald-900',
+                        'bg-blue-50',
+                        'border-blue-300',
+                        'text-blue-900'
                     );
                     sourceText.innerHTML = '';
                     const strong = document.createElement('strong');
                     if (data.source === 'internal') {
-                        sourceBadge.classList.add('bg-emerald-500/10', 'border-emerald-500/20', 'text-emerald-300');
+                        sourceBadge.classList.add('bg-emerald-50', 'border-emerald-300', 'text-emerald-900');
                         strong.textContent = i18n.internalFoundTitle || 'Obra localizada no catálogo interno!';
                         sourceText.appendChild(strong);
                         sourceText.appendChild(
@@ -424,7 +599,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             )
                         );
                     } else {
-                        sourceBadge.classList.add('bg-blue-500/10', 'border-blue-500/20', 'text-blue-300');
+                        sourceBadge.classList.add('bg-blue-50', 'border-blue-300', 'text-blue-900');
                         strong.textContent = i18n.externalFoundTitle || 'Obra resgatada das bases externas na internet.';
                         sourceText.appendChild(strong);
                         sourceText.appendChild(
@@ -437,6 +612,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 if (data.existing_copy) {
                     showExistingCopyBadge(data.existing_copy);
+                    openDuplicateModal({ title: data.title, existingCopy: data.existing_copy });
                 } else {
                     hideExistingCopyBadge();
                 }
@@ -581,6 +757,57 @@ document.addEventListener('DOMContentLoaded', () => {
                 calculateCallNumber();
             }
         });
+    }
+
+    if (dupModalConfirmBtn) {
+        dupModalConfirmBtn.addEventListener('click', () => {
+            if (confirmAddCopyInput) confirmAddCopyInput.value = '1';
+            if (confirmedAddBadge) confirmedAddBadge.classList.remove('hidden');
+            closeDuplicateModal();
+            document.getElementById('quantity')?.focus();
+        });
+    }
+
+    if (dupModalCancelBtn) {
+        dupModalCancelBtn.addEventListener('click', () => {
+            closeDuplicateModal();
+            resetAddCopyConfirmation();
+            clearBibliographicFields();
+            hideExistingCopyBadge();
+            hideManualDuplicates();
+            if (sourceBadge) sourceBadge.classList.add('hidden');
+            if (isbnSearchInput) {
+                isbnSearchInput.value = '';
+                isbnSearchInput.focus();
+            }
+            if (isbnInput) isbnInput.value = '';
+            lastLookedUpIsbn = '';
+        });
+    }
+
+    if (dupModal) {
+        dupModal.addEventListener('click', (e) => {
+            if (e.target === dupModal) closeDuplicateModal();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !dupModal.classList.contains('hidden')) {
+                closeDuplicateModal();
+            }
+        });
+        if (config.duplicateWarning) {
+            openDuplicateModal({
+                title: config.duplicateWarning.title,
+                libraryName: config.duplicateWarning.library_name,
+                existingCopy: config.duplicateWarning,
+            });
+        }
+    }
+
+    if (titleInput) {
+        titleInput.addEventListener('input', scheduleManualDuplicateCheck);
+    }
+    if (authorInput) {
+        authorInput.addEventListener('input', scheduleManualDuplicateCheck);
     }
 
     [

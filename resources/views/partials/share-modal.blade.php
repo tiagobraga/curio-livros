@@ -6,6 +6,10 @@
     $links = $defaultShareLinks ?? \App\Support\ShareHelper::buildShareUrls($shareUrlVal, $shareTextVal, $shareTitle);
 @endphp
 
+@once
+    @vite('resources/js/share/extras.js')
+@endonce
+
 <!-- Share Modal Backdrop -->
 <div id="share-modal"
      role="dialog"
@@ -17,16 +21,16 @@
      data-default-url="{{ $shareUrlVal }}"
      data-label-copy="{{ __('Copiar') }}"
      data-label-copied="{{ __('Copiado!') }}"
-     class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm hidden p-4">
+     class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs hidden sm:p-4">
     <!-- Modal Panel -->
-    <div id="share-modal-panel" class="bg-white border border-brand-border rounded-3xl p-6 max-w-md w-full shadow-2xl relative transform transition duration-200 scale-95 opacity-0 space-y-5">
+    <div id="share-modal-panel" class="bg-surface border border-border-subtle rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-2xl relative transform transition duration-200 scale-95 opacity-0 space-y-5 max-h-[92vh] overflow-y-auto pb-safe">
         <!-- Header -->
-        <div class="flex items-start justify-between gap-4 pb-4 border-b border-brand-border">
+        <div class="flex items-start justify-between gap-4 pb-4 border-b border-border-subtle">
             <div class="min-w-0">
-                <h3 id="share-modal-heading" class="text-xs uppercase font-bold text-slate-500 tracking-wider">{{ $shareHeading }}</h3>
-                <p id="share-modal-subtitle" class="text-sm font-bold text-slate-100 truncate mt-1">{{ $shareTitle }}</p>
+                <h3 id="share-modal-heading" class="text-xs uppercase font-bold text-ink-muted tracking-wider">{{ $shareHeading }}</h3>
+                <p id="share-modal-subtitle" class="text-sm font-bold text-ink truncate mt-1">{{ $shareTitle }}</p>
             </div>
-            <button type="button" onclick="closeShareModal()" aria-label="{{ __('Fechar') }}" class="text-slate-500 hover:text-slate-100 p-1 rounded-lg hover:bg-slate-950 transition cursor-pointer flex-shrink-0">
+            <button type="button" onclick="closeShareModal()" aria-label="{{ __('Fechar') }}" class="text-ink-muted hover:text-ink p-1.5 rounded-xl hover:bg-surface-muted transition cursor-pointer flex-shrink-0">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="w-5 h-5">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
                 </svg>
@@ -129,6 +133,12 @@
             </a>
         </div>
 
+        <!-- Optional Include Review Toggle (shown dynamically when rating/review exists) -->
+        <label id="share-include-review-wrap" class="hidden flex items-start gap-2.5 p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 cursor-pointer">
+            <input type="checkbox" id="share-include-review-checkbox" checked class="mt-0.5 rounded border-amber-300 text-primary focus:ring-primary">
+            <span class="leading-snug">{{ __('Incluir minha nota/comentário na mensagem') }}</span>
+        </label>
+
         <!-- Native Mobile Share Button (shown dynamically when navigator.share exists) -->
         <button type="button" id="share-native-btn" onclick="triggerNativeShare()"
                 class="hidden w-full flex items-center justify-center gap-2 bg-slate-950 hover:bg-slate-850 text-slate-200 border border-brand-border font-semibold py-2.5 px-4 rounded-xl text-xs transition cursor-pointer">
@@ -138,14 +148,45 @@
             <span>{{ __('Mais aplicativos (celular)') }}</span>
         </button>
 
+        <!-- Extra Share Assets (QR Code & Stories Card) -->
+        <div class="grid grid-cols-2 gap-2">
+            <button type="button" onclick="toggleShareQrPanel()" class="flex items-center justify-center gap-1.5 bg-slate-950 hover:bg-slate-850 text-slate-200 border border-brand-border font-semibold py-2 px-3 rounded-xl text-xs transition cursor-pointer">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" class="w-4 h-4 text-primary">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0 1 3.75 9.375v-4.5ZM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 0 1-1.125-1.125v-4.5ZM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0 1 13.5 9.375v-4.5Z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 6.75h.75v.75h-.75v-.75ZM6.75 16.5h.75v.75h-.75v-.75ZM16.5 6.75h.75v.75h-.75v-.75ZM13.5 13.5h.75v.75h-.75v-.75ZM13.5 19.5h.75v.75h-.75v-.75ZM19.5 13.5h.75v.75h-.75v-.75ZM19.5 19.5h.75v.75h-.75v-.75ZM16.5 16.5h.75v.75h-.75v-.75Z" />
+                </svg>
+                <span>{{ __('QR Code') }}</span>
+            </button>
+            <button type="button" onclick="toggleShareStoryPanel()" class="flex items-center justify-center gap-1.5 bg-slate-950 hover:bg-slate-850 text-slate-200 border border-brand-border font-semibold py-2 px-3 rounded-xl text-xs transition cursor-pointer">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor" class="w-4 h-4 text-primary">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909M3.75 21h16.5A2.25 2.25 0 0 0 22.5 18.75V5.25A2.25 2.25 0 0 0 20.25 3H3.75A2.25 2.25 0 0 0 1.5 5.25v13.5A2.25 2.25 0 0 0 3.75 21Z" />
+                </svg>
+                <span>{{ __('Cartão Stories') }}</span>
+            </button>
+        </div>
+
+        <div id="share-qr-panel" class="hidden p-4 rounded-2xl bg-slate-950 border border-brand-border text-center space-y-3">
+            <canvas id="share-qr-canvas" class="mx-auto rounded-xl border border-brand-border bg-white"></canvas>
+            <button type="button" onclick="downloadActiveQr()" class="bg-primary hover:bg-primary-hover text-white font-semibold px-4 py-2 rounded-xl text-xs transition cursor-pointer">
+                {{ __('Baixar QR Code') }}
+            </button>
+        </div>
+
+        <div id="share-story-panel" class="hidden p-4 rounded-2xl bg-slate-950 border border-brand-border text-center space-y-3">
+            <canvas id="share-story-canvas" class="mx-auto rounded-xl border border-brand-border bg-white w-full max-w-[240px] h-auto"></canvas>
+            <button type="button" onclick="shareActiveStoryCard()" class="bg-primary hover:bg-primary-hover text-white font-semibold px-4 py-2 rounded-xl text-xs transition cursor-pointer">
+                {{ __('Baixar / Compartilhar imagem') }}
+            </button>
+        </div>
+
         <!-- Copy Link Field -->
-        <div class="space-y-1.5 pt-2 border-t border-brand-border">
-            <label for="share-link-input" class="block text-[10px] uppercase font-bold text-slate-500 tracking-wider">{{ __('Link Curto') }}</label>
+        <div class="space-y-1.5 pt-2 border-t border-border-subtle">
+            <label for="share-link-input" class="block text-[10px] uppercase font-bold text-ink-muted tracking-wider">{{ __('Link Curto') }}</label>
             <div class="flex gap-2">
-                <input type="text" id="share-link-input" readonly value="{{ $shareUrlVal }}" class="w-full bg-slate-950 border border-brand-border rounded-xl px-3.5 py-2.5 text-xs text-slate-300 font-mono focus:outline-none">
-                <button type="button" onclick="copyShareLink()" id="share-copy-btn" class="bg-primary hover:bg-primary-hover text-white font-semibold px-4 py-2.5 rounded-xl text-xs transition duration-150 flex-shrink-0 cursor-pointer">
+                <input type="text" id="share-link-input" readonly value="{{ $shareUrlVal }}" class="w-full bg-surface-subtle border border-border-subtle rounded-xl px-3.5 py-2.5 text-xs text-ink-secondary font-mono focus:outline-none">
+                <x-ui.button type="button" onclick="copyShareLink()" id="share-copy-btn" variant="primary" size="sm">
                     {{ __('Copiar') }}
-                </button>
+                </x-ui.button>
             </div>
         </div>
     </div>
@@ -162,8 +203,47 @@
             title: '',
             text: '',
             url: '',
-            heading: ''
+            heading: '',
+            author: '',
+            rating: 0,
+            review: '',
+            libraryName: '',
+            coverUrl: ''
         };
+
+        function getEffectiveShareText() {
+            const baseText = (activeSharePayload.text || activeSharePayload.title || '').trim();
+            const cb = document.getElementById('share-include-review-checkbox');
+            const includeReview = cb && cb.checked && (activeSharePayload.rating > 0 || activeSharePayload.review);
+            if (!includeReview) return baseText;
+
+            const parts = [];
+            if (activeSharePayload.rating > 0) {
+                parts.push('★'.repeat(activeSharePayload.rating) + '☆'.repeat(5 - activeSharePayload.rating));
+            }
+            parts.push(baseText);
+            if (activeSharePayload.review) {
+                parts.push(`“${activeSharePayload.review}”`);
+            }
+            return parts.filter(Boolean).join('\n');
+        }
+
+        function refreshShareLinks() {
+            const links = buildLinks(
+                activeSharePayload.url,
+                getEffectiveShareText(),
+                activeSharePayload.title
+            );
+            setShareHref('share-link-whatsapp-primary', links.whatsapp);
+            setShareHref('share-link-whatsapp', links.whatsapp);
+            setShareHref('share-link-x', links.x);
+            setShareHref('share-link-facebook', links.facebook);
+            setShareHref('share-link-linkedin', links.linkedin);
+            setShareHref('share-link-telegram', links.telegram);
+            setShareHref('share-link-threads', links.threads);
+            setShareHref('share-link-bluesky', links.bluesky);
+            setShareHref('share-link-email', links.email);
+        }
 
         function getModalElements() {
             return {
@@ -254,8 +334,20 @@
             const text = (payload && payload.text) || modal.dataset.defaultText || title;
             const url = (payload && payload.url) || modal.dataset.defaultUrl || window.location.href;
             const modalHeading = (payload && payload.heading) || modal.dataset.defaultHeading || '';
+            const rating = parseInt((payload && payload.rating) || '0', 10) || 0;
+            const review = (payload && payload.review) || '';
 
-            activeSharePayload = { title, text, url, heading: modalHeading };
+            activeSharePayload = {
+                title,
+                text,
+                url,
+                heading: modalHeading,
+                author: (payload && payload.author) || '',
+                rating: Math.max(0, Math.min(5, rating)),
+                review,
+                libraryName: (payload && payload.libraryName) || '',
+                coverUrl: (payload && payload.coverUrl) || '',
+            };
 
             if (heading && modalHeading) heading.textContent = modalHeading;
             if (subtitle) subtitle.textContent = title;
@@ -266,16 +358,18 @@
                 copyBtn.classList.add('bg-primary', 'hover:bg-primary-hover');
             }
 
-            const links = buildLinks(url, text, title);
-            setShareHref('share-link-whatsapp-primary', links.whatsapp);
-            setShareHref('share-link-whatsapp', links.whatsapp);
-            setShareHref('share-link-x', links.x);
-            setShareHref('share-link-facebook', links.facebook);
-            setShareHref('share-link-linkedin', links.linkedin);
-            setShareHref('share-link-telegram', links.telegram);
-            setShareHref('share-link-threads', links.threads);
-            setShareHref('share-link-bluesky', links.bluesky);
-            setShareHref('share-link-email', links.email);
+            const reviewWrap = document.getElementById('share-include-review-wrap');
+            const reviewCb = document.getElementById('share-include-review-checkbox');
+            if (reviewWrap && reviewCb) {
+                const hasReview = activeSharePayload.rating > 0 || activeSharePayload.review.trim() !== '';
+                reviewWrap.classList.toggle('hidden', !hasReview);
+                reviewCb.checked = hasReview;
+            }
+
+            document.getElementById('share-qr-panel')?.classList.add('hidden');
+            document.getElementById('share-story-panel')?.classList.add('hidden');
+
+            refreshShareLinks();
 
             if (nativeBtn) {
                 if (typeof navigator.share === 'function') {
@@ -290,6 +384,10 @@
                 panel.classList.remove('scale-95', 'opacity-0');
                 panel.classList.add('scale-100', 'opacity-100');
             }, 10);
+
+            if (payload && payload.openQr) {
+                setTimeout(() => window.toggleShareQrPanel(), 40);
+            }
         };
 
         window.openBiblioShareFromElement = function (el) {
@@ -299,8 +397,70 @@
                 text: el.dataset.shareText || '',
                 url: el.dataset.shareUrl || '',
                 heading: el.dataset.shareHeading || '',
+                author: el.dataset.shareAuthor || '',
+                rating: el.dataset.shareRating || '0',
+                review: el.dataset.shareReview || '',
+                libraryName: el.dataset.shareLibrary || '',
+                coverUrl: el.dataset.shareCover || '',
+                openQr: el.dataset.shareOpenQr === '1',
             });
         };
+
+        window.toggleShareQrPanel = function () {
+            const qrPanel = document.getElementById('share-qr-panel');
+            const storyPanel = document.getElementById('share-story-panel');
+            if (!qrPanel) return;
+            const willShow = qrPanel.classList.contains('hidden');
+            qrPanel.classList.toggle('hidden', !willShow);
+            if (willShow && storyPanel) storyPanel.classList.add('hidden');
+            if (willShow && window.BiblioShareExtras) {
+                window.BiblioShareExtras.renderQr(document.getElementById('share-qr-canvas'), activeSharePayload.url);
+            }
+        };
+
+        window.downloadActiveQr = function () {
+            if (window.BiblioShareExtras) {
+                window.BiblioShareExtras.downloadQr(document.getElementById('share-qr-canvas'), 'biblio-qrcode.png');
+            }
+        };
+
+        window.toggleShareStoryPanel = function () {
+            const storyPanel = document.getElementById('share-story-panel');
+            const qrPanel = document.getElementById('share-qr-panel');
+            if (!storyPanel) return;
+            const willShow = storyPanel.classList.contains('hidden');
+            storyPanel.classList.toggle('hidden', !willShow);
+            if (willShow && qrPanel) qrPanel.classList.add('hidden');
+            if (willShow && window.BiblioShareExtras) {
+                const cb = document.getElementById('share-include-review-checkbox');
+                const includeReview = cb && cb.checked;
+                window.BiblioShareExtras.renderStoryCard(document.getElementById('share-story-canvas'), {
+                    title: activeSharePayload.title,
+                    author: activeSharePayload.author,
+                    rating: includeReview ? activeSharePayload.rating : 0,
+                    review: includeReview ? activeSharePayload.review : '',
+                    url: activeSharePayload.url,
+                    libraryName: activeSharePayload.libraryName || 'Biblió',
+                    coverUrl: activeSharePayload.coverUrl,
+                });
+            }
+        };
+
+        window.shareActiveStoryCard = function () {
+            if (window.BiblioShareExtras) {
+                window.BiblioShareExtras.shareOrDownloadStoryCard(
+                    document.getElementById('share-story-canvas'),
+                    'biblio-leitura.png',
+                    activeSharePayload.title
+                );
+            }
+        };
+
+        document.addEventListener('change', function (e) {
+            if (e.target && e.target.id === 'share-include-review-checkbox') {
+                refreshShareLinks();
+            }
+        });
 
         window.openShareModal = function () {
             window.openBiblioShareModal();
@@ -332,7 +492,7 @@
             if (typeof navigator.share !== 'function') return;
             navigator.share({
                 title: activeSharePayload.title,
-                text: activeSharePayload.text,
+                text: getEffectiveShareText(),
                 url: activeSharePayload.url,
             }).catch((err) => {
                 if (err && err.name !== 'AbortError') {

@@ -3,89 +3,176 @@
 @section('title', __('Meus Empréstimos'))
 
 @section('content')
-<div class="space-y-8 max-w-5xl mx-auto">
-    <!-- Header -->
-    <div>
-        <h1 class="text-3xl font-bold tracking-tight text-slate-100">{{ __('Meus Empréstimos') }}</h1>
-        <p class="text-sm text-slate-400 mt-1">{{ __('Acompanhe os livros emprestados e o histórico das suas leituras.') }}</p>
-    </div>
+<div class="space-y-5 max-w-5xl mx-auto">
+    <x-ui.page-header
+        :title="__('Meus Empréstimos')"
+        :subtitle="__('Acompanhe os livros emprestados, avalie e compartilhe suas leituras.')"
+    >
+        <x-slot:actions>
+            <x-ui.button variant="primary" size="sm" :href="route('readings.create')">
+                + {{ __('Registrar leitura') }}
+            </x-ui.button>
+            <x-ui.button variant="secondary" size="sm" :href="route('readings.index')">
+                {{ __('Minhas Leituras') }}
+            </x-ui.button>
+        </x-slot:actions>
+    </x-ui.page-header>
 
-    <!-- Table Container -->
-    <div class="bg-slate-900/30 backdrop-blur border border-slate-800/80 rounded-3xl p-6 shadow-xl space-y-4">
-        @if($loans->isEmpty())
-            <div class="text-center py-12">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" class="w-16 h-16 text-slate-700 mx-auto mb-3">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />
-                </svg>
-                <h3 class="text-base font-semibold text-slate-300">{{ __('Nenhum empréstimo registrado') }}</h3>
-                <p class="text-xs text-slate-500 mt-1">{{ __('Você ainda não possui registros de empréstimos em nenhuma biblioteca.') }}</p>
-            </div>
-        @else
+    @if($loans->isEmpty())
+        <x-ui.empty-state
+            :title="__('Nenhum empréstimo registrado')"
+            :description="__('Você ainda não possui registros de empréstimos em nenhuma biblioteca. Se leu um livro emprestado por fora, registre em Minhas Leituras!')"
+        >
+            <x-slot:actions>
+                <x-ui.button variant="primary" size="sm" :href="route('readings.create')">
+                    + {{ __('Registrar livro lido emprestado') }}
+                </x-ui.button>
+            </x-slot:actions>
+        </x-ui.empty-state>
+    @else
+        <!-- Mobile Cards (< md) -->
+        <div class="space-y-3 md:hidden">
+            @foreach($loans as $loan)
+                @php
+                    $item = $loan->localCopy->centralItem;
+                    $review = ($userReviews ?? collect())->get($item->id);
+                    $isOverdue = $loan->isOverdue();
+                    $isDueToday = $loan->isDueToday();
+                    $author = $item->metadata['author'] ?? '';
+                    $cover = $item->metadata['cover_url'] ?? null;
+                    $shareUrl = $item->share_code ? route('catalog.shared', $item->share_code) : route('catalog.show', $item->id);
+                    $shareText = \App\Support\ShareHelper::buildBookShareText($item->title, $author);
+                @endphp
+                <x-ui.card padding="sm" class="space-y-3">
+                    <div class="flex gap-3 items-start">
+                        <x-ui.book-cover :src="$cover" :alt="$item->title" size="xs" />
+                        <div class="min-w-0 flex-1 space-y-1">
+                            <div class="flex items-start justify-between gap-2">
+                                <a href="{{ route('catalog.show', $item->id) }}" class="font-bold text-sm text-ink hover:text-primary line-clamp-2 leading-snug">{{ $item->title }}</a>
+                                @if($loan->return_date)
+                                    <x-ui.badge tone="success" size="xs">{{ __('Devolvido') }}</x-ui.badge>
+                                @elseif($isOverdue)
+                                    <x-ui.badge tone="danger" size="xs">{{ __('Atrasado') }}</x-ui.badge>
+                                @elseif($isDueToday)
+                                    <x-ui.badge tone="warning" size="xs">{{ __('Vence hoje') }}</x-ui.badge>
+                                @else
+                                    <x-ui.badge tone="info" size="xs">{{ __('Emprestado') }}</x-ui.badge>
+                                @endif
+                            </div>
+                            <p class="text-xs text-ink-muted truncate">{{ $loan->localCopy->library->name }}</p>
+                            <p class="text-xs text-ink-secondary">
+                                {{ __('Prazo:') }} <strong class="{{ $isOverdue ? 'text-red-600' : '' }}">{{ $loan->due_date->format('d/m/Y') }}</strong>
+                                @if($loan->return_date)
+                                    · {{ __('Devolvido em') }} {{ $loan->return_date->format('d/m/Y') }}
+                                @endif
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2 pt-1 border-t border-border-subtle/70">
+                        <x-ui.button variant="amber" size="sm" :href="route('catalog.show', $item->id) . '#reviews-section'" class="flex-1">
+                            {{ $review ? __('Ver avaliação') : __('Avaliar') }}
+                        </x-ui.button>
+                        <x-ui.button variant="secondary" size="sm" class="flex-1"
+                            onclick="openBiblioShareFromElement(this)"
+                            data-share-heading="{{ __('Compartilhar Obra') }}"
+                            data-share-title="{{ $item->title }}"
+                            data-share-text="{{ $shareText }}"
+                            data-share-url="{{ $shareUrl }}"
+                            data-share-author="{{ $author }}"
+                            data-share-cover="{{ $cover ?? '' }}"
+                            data-share-rating="{{ $review?->rating ?? 0 }}"
+                            data-share-review="{{ $review?->comment ?? '' }}">
+                            {{ __('Compartilhar') }}
+                        </x-ui.button>
+                    </div>
+                </x-ui.card>
+            @endforeach
+        </div>
+
+        <!-- Desktop Table (md+) -->
+        <x-ui.card padding="md" class="hidden md:block">
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse">
                     <thead>
-                        <tr class="border-b border-slate-850 text-slate-400 text-xs uppercase tracking-wider font-bold">
-                            <th class="py-3 px-4">{{ __('Livro') }}</th>
-                            <th class="py-3 px-4">{{ __('Unidade') }}</th>
-                            <th class="py-3 px-4">{{ __('Data Empréstimo') }}</th>
-                            <th class="py-3 px-4">{{ __('Data Limite') }}</th>
-                            <th class="py-3 px-4">{{ __('Data Devolução') }}</th>
-                            <th class="py-3 px-4">{{ __('Status') }}</th>
+                        <tr class="border-b border-border-subtle text-ink-muted text-xs uppercase tracking-wider font-bold">
+                            <th class="py-3 px-3">{{ __('Livro') }}</th>
+                            <th class="py-3 px-3">{{ __('Unidade') }}</th>
+                            <th class="py-3 px-3">{{ __('Data Empréstimo') }}</th>
+                            <th class="py-3 px-3">{{ __('Data Limite') }}</th>
+                            <th class="py-3 px-3">{{ __('Data Devolução') }}</th>
+                            <th class="py-3 px-3">{{ __('Status') }}</th>
+                            <th class="py-3 px-3 text-right">{{ __('Ações') }}</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-850/50 text-sm">
+                    <tbody class="divide-y divide-border-subtle/60 text-sm">
                         @foreach($loans as $loan)
-                            <tr class="hover:bg-slate-900/10 transition duration-150">
-                                <!-- Book Info -->
-                                <td class="py-3 px-4">
-                                    <a href="{{ route('catalog.show', $loan->localCopy->centralItem->id) }}" class="text-blue-400 hover:underline font-semibold">{{ $loan->localCopy->centralItem->title }}</a>
-                                    <div class="text-[10px] text-slate-500">ISBN: {{ $loan->localCopy->centralItem->isbn ?? __('Sem ISBN') }}</div>
+                            @php
+                                $item = $loan->localCopy->centralItem;
+                                $review = ($userReviews ?? collect())->get($item->id);
+                                $isOverdue = $loan->isOverdue();
+                                $isDueToday = $loan->isDueToday();
+                                $author = $item->metadata['author'] ?? '';
+                                $cover = $item->metadata['cover_url'] ?? '';
+                                $shareUrl = $item->share_code ? route('catalog.shared', $item->share_code) : route('catalog.show', $item->id);
+                                $shareText = \App\Support\ShareHelper::buildBookShareText($item->title, $author);
+                            @endphp
+                            <tr class="hover:bg-surface-subtle/60 transition">
+                                <td class="py-3 px-3">
+                                    <a href="{{ route('catalog.show', $item->id) }}" class="text-primary hover:underline font-semibold">{{ $item->title }}</a>
+                                    <div class="text-[11px] text-ink-muted">ISBN: {{ $item->isbn ?? __('Sem ISBN') }}</div>
                                 </td>
-                                
-                                <!-- Library -->
-                                <td class="py-3 px-4 text-slate-300 text-xs">
-                                    {{ $loan->localCopy->library->name }}
-                                </td>
-                                
-                                <!-- Dates -->
-                                <td class="py-3 px-4 text-slate-300 text-xs">
+                                <td class="py-3 px-3 text-ink-secondary text-xs">{{ $loan->localCopy->library->name }}</td>
+                                <td class="py-3 px-3 text-ink-secondary text-xs">
                                     {{ $loan->loan_date->format('d/m/Y') }}
-                                    <span class="block text-[10px] text-slate-500">{{ __('por') }} {{ $loan->attendant->name }}</span>
+                                    <span class="block text-[10px] text-ink-muted">{{ __('por') }} {{ $loan->attendant->name }}</span>
                                 </td>
-                                <td class="py-3 px-4 text-xs font-medium {{ (!$loan->return_date && $loan->due_date->isPast()) ? 'text-red-400' : 'text-slate-300' }}">
+                                <td class="py-3 px-3 text-xs font-semibold {{ $isOverdue ? 'text-red-600' : ($isDueToday ? 'text-amber-700' : 'text-ink-secondary') }}">
                                     {{ $loan->due_date->format('d/m/Y') }}
                                 </td>
-                                <td class="py-3 px-4 text-slate-400 text-xs">
-                                    {{ $loan->return_date ? $loan->return_date->format('d/m/Y') : '—' }}
-                                </td>
-                                
-                                <!-- Status Badge -->
-                                <td class="py-3 px-4">
+                                <td class="py-3 px-3 text-ink-muted text-xs">{{ $loan->return_date ? $loan->return_date->format('d/m/Y') : '—' }}</td>
+                                <td class="py-3 px-3">
                                     @if($loan->return_date)
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/15">
-                                            {{ __('Devolvido') }}
-                                        </span>
-                                    @elseif($loan->due_date->isPast())
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-500/10 text-red-400 border border-red-500/15 animate-pulse">
-                                            {{ __('Atrasado') }}
-                                        </span>
+                                        <x-ui.badge tone="success" size="xs">{{ __('Devolvido') }}</x-ui.badge>
+                                    @elseif($isOverdue)
+                                        <x-ui.badge tone="danger" size="xs">{{ __('Atrasado') }}</x-ui.badge>
+                                    @elseif($isDueToday)
+                                        <x-ui.badge tone="warning" size="xs">{{ __('Vence hoje') }}</x-ui.badge>
                                     @else
-                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-500/10 text-blue-400 border border-blue-500/15">
-                                            {{ __('Emprestado') }}
-                                        </span>
+                                        <x-ui.badge tone="info" size="xs">{{ __('Emprestado') }}</x-ui.badge>
                                     @endif
+                                </td>
+                                <td class="py-3 px-3 text-right">
+                                    <div class="inline-flex items-center gap-1.5 justify-end">
+                                        <x-ui.button variant="amber" size="xs" :href="route('catalog.show', $item->id) . '#reviews-section'">
+                                            {{ $review ? __('Ver avaliação') : __('Avaliar') }}
+                                        </x-ui.button>
+                                        <x-ui.button variant="secondary" size="xs"
+                                            onclick="openBiblioShareFromElement(this)"
+                                            data-share-heading="{{ __('Compartilhar Obra') }}"
+                                            data-share-title="{{ $item->title }}"
+                                            data-share-text="{{ $shareText }}"
+                                            data-share-url="{{ $shareUrl }}"
+                                            data-share-author="{{ $author }}"
+                                            data-share-cover="{{ $cover }}"
+                                            data-share-rating="{{ $review?->rating ?? 0 }}"
+                                            data-share-review="{{ $review?->comment ?? '' }}">
+                                            {{ __('Compartilhar') }}
+                                        </x-ui.button>
+                                    </div>
                                 </td>
                             </tr>
                         @endforeach
                     </tbody>
                 </table>
             </div>
+        </x-ui.card>
 
-            <!-- Pagination -->
-            <div class="mt-4 border-t border-slate-850/30 pt-3">
-                {{ $loans->links() }}
-            </div>
-        @endif
-    </div>
+        <div class="pt-1">
+            {{ $loans->links() }}
+        </div>
+    @endif
 </div>
+
+@include('partials.share-modal')
 @endsection

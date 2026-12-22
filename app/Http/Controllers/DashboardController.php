@@ -6,8 +6,12 @@ use Illuminate\Http\Request;
 use App\Models\CentralItem;
 use App\Models\LocalCopy;
 use App\Models\Loan;
+use App\Models\BorrowRequest;
 use App\Models\User;
+use App\Models\UserReading;
 use App\Models\Library;
+use App\Services\SocialFeedService;
+use App\Support\ShareHelper;
 use Illuminate\Support\Facades\Auth;
 
 class DashboardController extends Controller
@@ -15,6 +19,23 @@ class DashboardController extends Controller
     public function index()
     {
         $user = Auth::user();
+        $isPersonalMode = $user->isPersonalLibraryMode();
+        $networkFeedPreview = app(SocialFeedService::class)->buildFeed($user, 'community', 3);
+        $staffIdsForRequests = $user->getStaffLibraryIds();
+        $pendingBorrowRequestsCount = !empty($staffIdsForRequests)
+            ? BorrowRequest::whereIn('library_id', $staffIdsForRequests)->where('status', 'pending')->count()
+            : 0;
+
+        $currentlyReading = UserReading::with('centralItem')
+            ->where('user_id', $user->id)
+            ->where('status', UserReading::STATUS_READING)
+            ->orderByDesc('updated_at')
+            ->take(4)
+            ->get()
+            ->filter(fn ($r) => $r->centralItem !== null)
+            ->values();
+
+        $readingsCount = UserReading::where('user_id', $user->id)->count();
 
         if ($user->isLibraryUser()) {
             $associatedLibraryIds = $user->libraries()->pluck('libraries.id')->toArray();
@@ -62,7 +83,12 @@ class DashboardController extends Controller
                 'topRatedBooks',
                 'recentComments',
                 'myLoans',
-                'library'
+                'library',
+                'isPersonalMode',
+                'currentlyReading',
+                'readingsCount',
+                'networkFeedPreview',
+                'pendingBorrowRequestsCount'
             ));
         }
 
@@ -283,6 +309,51 @@ class DashboardController extends Controller
             return $t->date->format('Y-m-d H:i:s');
         })->take(5);
 
+        $pendingUserRequestsCount = 0;
+        if ($user->isAdmin()) {
+            $pendingUserRequestsCount = \App\Models\LibraryUserRequest::where('status', 'pending')
+                ->where('role', 'manager')
+                ->count();
+        } elseif ($user->isManager()) {
+            $managedIds = $user->getManagedLibraryIds();
+            if (!empty($managedIds)) {
+                $pendingUserRequestsCount = \App\Models\LibraryUserRequest::where('status', 'pending')
+                    ->whereIn('library_id', $managedIds)
+                    ->whereIn('role', ['user', 'attendant', 'manager'])
+                    ->count();
+            }
+        }
+
+        $firstManagedLibrary = $user->getManagedLibraries()->first();
+        $primaryPublicLibrary = $user->getStaffLibraries()->first(fn ($lib) => $lib->is_public_page && !empty($lib->share_code));
+        $primaryLibraryShareUrl = $primaryPublicLibrary ? route('catalog.shared', $primaryPublicLibrary->share_code) : null;
+        $primaryLibraryShareText = $primaryPublicLibrary
+            ? ($primaryPublicLibrary->name . ' — ' . __('Catálogo Público') . ' (Biblió)')
+            : '';
+
+        $activeLoansList = Loan::with(['localCopy.centralItem', 'localCopy.library', 'user'])
+            ->active()
+            ->when(!$user->isCurator(), function ($q) use ($associatedLibraryIds) {
+                $q->whereHas('localCopy', fn ($sub) => $sub->whereIn('library_id', $associatedLibraryIds));
+            })
+            ->orderBy('due_date', 'asc')
+            ->take(6)
+            ->get()
+            ->filter(fn ($loan) => $loan->localCopy && $loan->localCopy->centralItem && $loan->user)
+            ->values();
+
+        $recentShelfBooks = CentralItem::query()
+            ->when(!$user->isCurator(), function ($q) use ($associatedLibraryIds) {
+                $q->whereHas('localCopies', fn ($sub) => $sub->whereIn('library_id', $associatedLibraryIds));
+            })
+            ->orderBy('created_at', 'desc')
+            ->take(6)
+            ->get();
+
+        $totalLoansEver = Loan::when(!$user->isCurator(), function ($q) use ($associatedLibraryIds) {
+            $q->whereHas('localCopy', fn ($sub) => $sub->whereIn('library_id', $associatedLibraryIds));
+        })->count();
+
         return view('dashboard', compact(
             'totalBooks',
             'activeLoansCount',
@@ -292,7 +363,20 @@ class DashboardController extends Controller
             'library',
             'chartLabels',
             'loansChartValues',
-            'returnsChartValues'
+            'returnsChartValues',
+            'pendingUserRequestsCount',
+            'firstManagedLibrary',
+            'totalLoansEver',
+            'isPersonalMode',
+            'currentlyReading',
+            'readingsCount',
+            'activeLoansList',
+            'recentShelfBooks',
+            'primaryPublicLibrary',
+            'primaryLibraryShareUrl',
+            'primaryLibraryShareText',
+            'networkFeedPreview',
+            'pendingBorrowRequestsCount'
         ));
     }
 

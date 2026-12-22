@@ -5,7 +5,7 @@
 @section('content')
 <h2 style="color: #1E4D2B; font-size: 20px; font-weight: 700; margin-top: 0; margin-bottom: 16px;">Olá, {{ $loan->user->name }}!</h2>
 
-<p style="margin-top: 0; margin-bottom: 20px; color: #2C2C2C;">Confirmamos que o empréstimo do livro abaixo foi registrado em nosso sistema. Por favor, atente-se à data limite de devolução para evitar suspensão ou penalidades.</p>
+<p style="margin-top: 0; margin-bottom: 20px; color: #2C2C2C;">Confirmamos que o empréstimo do livro abaixo foi registrado em nosso sistema. Confira a data combinada para devolução:</p>
 
 <!-- Detalhes do Empréstimo -->
 <table border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #F7F5F0; border: 1px solid #E0DDD8; border-radius: 12px; margin-bottom: 24px; padding: 20px;">
@@ -41,5 +41,5 @@
     </tr>
 </table>
 
-<p style="margin-top: 0; margin-bottom: 20px; font-size: 13px; color: #6B675E;">Desejamos a você uma excelente leitura! Caso precise prorrogar o empréstimo, procure o atendente da unidade antes do vencimento.</p>
+<p style="margin-top: 0; margin-bottom: 20px; font-size: 13px; color: #6B675E;">Desejamos a você uma excelente leitura! Se precisar de mais tempo, você pode pedir a renovação do prazo diretamente com a biblioteca antes da data combinada.</p>
 @endsection

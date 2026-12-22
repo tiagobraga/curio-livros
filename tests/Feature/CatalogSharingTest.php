@@ -190,7 +190,7 @@ class CatalogSharingTest extends TestCase
         $response = $this->get('/MINHABIB');
         $response->assertStatus(200);
         $response->assertSee('<link rel="canonical" href="' . $expectedUrl . '" />', false);
-        $response->assertSee('<meta property="og:title" content="Biblioteca Comunitária Central — Catálogo Público" />', false);
+        $response->assertSee('<meta property="og:title" content="Biblioteca Comunitária Central — ' . __('Catálogo Público') . '" />', false);
         $response->assertSee('<meta property="og:description" content="Acervo aberto para toda a vizinhança." />', false);
         $response->assertSee('<meta property="og:image" content="' . url('/images/bibliologo.jpg') . '" />', false);
         $response->assertSee('<meta name="twitter:card" content="summary_large_image" />', false);

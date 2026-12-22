@@ -35,5 +35,13 @@
     </tr>
 </table>
 
-<p style="margin-top: 0; margin-bottom: 20px; font-size: 13px; color: #6B675E;">Obrigado por colaborar com a circulação e conservação do nosso acervo! Sinta-se à vontade para escolher sua próxima leitura no portal Biblió.</p>
+<p style="margin-top: 0; margin-bottom: 20px; font-size: 13px; color: #6B675E;">Obrigado por colaborar com a circulação e conservação do nosso acervo! Que tal contar o que achou da leitura e compartilhar com outras pessoas?</p>
+
+@if($loan->localCopy && $loan->localCopy->centralItem)
+<p style="text-align: center; margin: 24px 0 8px 0;">
+    <a href="{{ route('catalog.show', $loan->localCopy->centralItem->id) }}" style="display: inline-block; background-color: #1E4D2B; color: #FFFFFF; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 10px;">
+        Avaliar e compartilhar esta leitura
+    </a>
+</p>
+@endif
 @endsection

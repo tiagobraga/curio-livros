@@ -31,6 +31,23 @@ class ShareHelper
         'forgot-password',
         'reset-password',
         'register-library',
+        'leituras',
+        'readings',
+        'explorar',
+        'explore',
+        'feed',
+        'rede',
+        'clubes',
+        'clubs',
+        'notificacoes',
+        'notifications',
+        'pedidos',
+        'borrow-requests',
+        'perfil',
+        'seguir',
+        'follow',
+        'review-comments',
+        'review-likes',
     ];
 
     public static function isReservedCode(string $code): bool

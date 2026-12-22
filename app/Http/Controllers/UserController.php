@@ -561,6 +561,29 @@ class UserController extends Controller
             'name' => 'required|string|max:255',
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users')->ignore($user->id)],
             'phone' => 'nullable|string|max:50',
+            'username' => [
+                'nullable',
+                'string',
+                'min:3',
+                'max:30',
+                'regex:/^[A-Za-z0-9_.-]+$/',
+                function ($attribute, $value, $fail) use ($user) {
+                    $normalized = strtolower(trim((string) $value));
+                    if (\App\Support\ShareHelper::isReservedCode($normalized)) {
+                        $fail(__('Este nome de usuário é reservado pelo sistema.'));
+                        return;
+                    }
+                    $exists = User::whereRaw('LOWER(username) = ?', [$normalized])
+                        ->where('id', '!=', $user->id)
+                        ->exists();
+                    if ($exists) {
+                        $fail(__('Este @usuário já está em uso por outro leitor.'));
+                    }
+                },
+            ],
+            'reading_bio' => 'nullable|string|max:255',
+            'profile_visibility' => 'nullable|string|in:public,followers,private',
+            'avatar_file' => 'nullable|image|max:2048',
             'request_library_ids' => 'nullable|array',
             'request_library_ids.*' => 'exists:libraries,id',
         ]);
@@ -571,6 +594,28 @@ class UserController extends Controller
         $user->name = $validated['name'];
         $user->email = $validated['email'];
         $user->phone = $validated['phone'] ?? null;
+        if (array_key_exists('username', $validated) && !empty($validated['username'])) {
+            $user->username = strtolower(trim($validated['username']));
+        } elseif (empty($user->username) && !$user->isPlaceholderQuickReader()) {
+            $user->username = User::generateUniqueUsername($user->name, $user->id);
+        }
+        if (array_key_exists('reading_bio', $validated)) {
+            $user->reading_bio = trim((string) ($validated['reading_bio'] ?? '')) ?: null;
+        }
+        if (array_key_exists('profile_visibility', $validated) && !empty($validated['profile_visibility'])) {
+            $user->profile_visibility = $validated['profile_visibility'];
+        }
+        if ($request->hasFile('avatar_file')) {
+            $avatar = $request->file('avatar_file');
+            $ext = $avatar->extension() ?: 'jpg';
+            $fileName = time() . '_' . uniqid() . '.' . $ext;
+            $targetDir = public_path('avatars');
+            if (!file_exists($targetDir)) {
+                mkdir($targetDir, 0775, true);
+            }
+            $avatar->move($targetDir, $fileName);
+            $user->avatar_url = '/avatars/' . $fileName;
+        }
         $user->save();
 
         // Processa solicitações de novas bibliotecas

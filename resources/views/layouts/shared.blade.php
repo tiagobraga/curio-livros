@@ -7,7 +7,7 @@
 <html lang="{{ str_replace('_', '-', App::getLocale()) }}" class="h-full bg-brand-creme text-brand-text">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <x-ui.pwa-head :theme-color="$sharedTheme['primary'] ?? '#1E4D2B'" />
     <title>@yield('title', 'Biblió')</title>
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -55,7 +55,7 @@
                 @endif
             </div>
             <div class="flex-shrink-0">
-                <a href="/" class="text-xs font-semibold text-white/90 hover:text-white transition duration-150">
+                <a href="{{ route('home') }}" class="text-xs font-semibold text-white/90 hover:text-white transition duration-150">
                     Entre na comunidade Biblió!
                 </a>
             </div>

@@ -32,4 +32,25 @@ class BookReview extends Model
     {
         return $this->belongsTo(CentralItem::class);
     }
+
+    public function likes()
+    {
+        return $this->hasMany(ReviewLike::class);
+    }
+
+    public function comments()
+    {
+        return $this->hasMany(ReviewComment::class)->orderBy('created_at', 'asc');
+    }
+
+    public function isLikedBy(?User $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        return $this->relationLoaded('likes')
+            ? $this->likes->contains('user_id', $user->id)
+            : $this->likes()->where('user_id', $user->id)->exists();
+    }
 }
